@@ -37,3 +37,38 @@ node tools/check_cpp.mjs     # 括号配对、原始字符串边界、关键符�
 ```bash
 node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状态都写死，可直接双击打开）
 ```
+
+# 网页搜索网关
+
+服务器在境外、你人在境内时，可以用这台服务器代为取回页面正文：浏览器只连这台服务器，真正的境外请求由服务端发出。它**不是代理**——没有 SOCKS/HTTP 隧道，只做「取回网页 → 抽成文本 → 交给你看」，页面脚本不执行、图片样式不加载。
+
+页面入口：`/search`（双色球页右上角「网页搜索」按钮也能进）。输入关键词 → 结果列表 → 点标题进入页内阅读视图，点文中的链接继续跳。
+
+## 接口
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /api/search?q=关键词` | 返回 `{ok, source, q, ms, items:[{title,url,snippet,host}]}` |
+| `GET /api/read?url=https://…` | 返回 `{ok, url, host, title, ms, blocks:[{t,n}], links:[{t,u}]}`，`t` 为 `h`/`p`/`li`/`q`，正文最多 160 段 |
+
+## 环境变量
+
+- `SEARCH_TOKEN`：访问口令。设置后 `/api/search`、`/api/read` 必须带 `?k=口令` 或请求头 `X-Token`，否则 401。**建议线上一定设置**，否则谁拿到地址都能用你的服务器刷。
+- `SEARCH_SOURCES`：源的尝试顺序，默认 `ddg,bing`。可写 `bing` 或 `ddg` 只用一个。
+- `SEARCH_DDG`：DuckDuckGo 结果页地址，默认 `https://html.duckduckgo.com/html/?q=`。
+- `SEARCH_BING`：Bing 结果页地址，默认 `https://www.bing.com/search?q=`。
+- `GW_ALLOW_PRIVATE=1`：仅本地自测用，放开内网/回环地址限制。**线上不要设**，设了就等于把 SSRF 防护关掉。
+
+## 安全约束（已实现）
+
+- 只允许 `http`/`https`；解析目标域名后逐地址校验，拦截回环、`10/8`、`172.16/12`、`192.168/16`、`169.254/16`（云元数据）、CGNAT、组播与保留段；`localhost`、`.local`、`.internal` 一律拒绝。
+- 重定向不交给 curl 自动跟，自己跟最多 3~5 跳，**每一跳都重新校验**，防止 302 到内网。
+- 单页上限 2~3 MB，超了即中断；搜索 12 秒、阅读 15 秒超时。
+- 限流：每 IP 每分钟 40 次；同时进行中的请求上限 12，超了返回 503。
+- 非 UTF-8 页面（GBK/GB18030）用 iconv 转码后再抽正文。
+
+## 已知限制
+
+- 需要登录、或靠 JS 渲染才有内容的站点，只能拿到空壳（会提示「没有抽取到可读正文」）。
+- 图片、样式、脚本都不加载，纯文字阅读用。
+- 有些站点对机房 IP 会返回验证码页，此时结果可能是空的。DuckDuckGo 与 Bing 互为备份，在 Railway 上哪条通就用哪条；也可用 `SEARCH_SOURCES` 调整顺序。

@@ -18,6 +18,12 @@
 #include <iterator>
 #include <mutex>
 #include <vector>
+#include <atomic>
+#include <deque>
+#include <chrono>
+
+#include <netdb.h>
+#include <iconv.h>
 
 #include <curl/curl.h>
 
@@ -173,6 +179,7 @@ static const char *SSQ_PAGE_HTML = R"PAGE(<!DOCTYPE html>
     <div class="ops">
       <button class="btn" id="copyBtn">复制号码</button>
       <button class="btn ghost" id="rankBtn">评分明细</button>
+      <button class="btn ghost" onclick="location.href='/search'">网页搜索</button>
     </div>
   </div>
 
@@ -501,6 +508,299 @@ static const char *SSQ_PAGE_HTML = R"PAGE(<!DOCTYPE html>
 </script>
 </body>
 </html>)PAGE";
+
+// ============ 网页搜索 / 阅读 页面 ============
+static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>网页搜索 · 海外内容网关</title>
+<style>
+  *{box-sizing:border-box}
+  [hidden]{display:none!important}
+  body{
+    margin:0;padding:26px 16px 44px;min-height:100vh;color:#111827;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:linear-gradient(165deg,#f7f8fc 0%,#eef1f8 55%,#e9edf7 100%);
+    -webkit-font-smoothing:antialiased;
+  }
+  .page{max-width:760px;margin:0 auto}
+  .hero{text-align:center;margin-bottom:18px}
+  .tag{
+    display:inline-block;font-size:11px;letter-spacing:.14em;font-weight:600;color:#2563eb;
+    background:rgba(37,99,235,.09);border:1px solid rgba(37,99,235,.16);
+    padding:5px 11px;border-radius:999px;margin-bottom:12px;
+  }
+  h1{font-size:clamp(22px,5vw,27px);margin:0 0 8px;letter-spacing:-.01em}
+  .lede{margin:0;font-size:13px;line-height:1.7;color:#6b7280}
+  .card{
+    background:#fff;border-radius:16px;padding:16px;margin-bottom:14px;
+    box-shadow:0 8px 24px rgba(17,24,39,.06);border:1px solid rgba(17,24,39,.04);
+  }
+  form.bar{display:flex;gap:8px}
+  input[type=search],input[type=password]{
+    flex:1;min-width:0;border:1px solid #e5e7eb;background:#f9fafb;border-radius:11px;
+    padding:12px 14px;font-size:15px;color:#111827;outline:none;transition:.15s;
+  }
+  input:focus{border-color:#2563eb;background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+  .btn{
+    appearance:none;border:0;cursor:pointer;font-size:14px;font-weight:600;padding:12px 20px;
+    border-radius:11px;background:#111827;color:#fff;white-space:nowrap;
+  }
+  .btn:hover{opacity:.88}
+  .btn:disabled{opacity:.5;cursor:default}
+  .btn.ghost{background:#f3f4f6;color:#374151;padding:9px 14px;font-size:13px}
+  .hint{font-size:12.5px;line-height:1.7;color:#9ca3af;margin-top:10px}
+  .hint.bad{color:#b45309}
+  .hint b{color:#374151;font-weight:600}
+
+  .list{margin-bottom:14px}
+  .item{
+    background:#fff;border-radius:14px;padding:14px 16px;margin-bottom:10px;cursor:pointer;
+    border:1px solid rgba(17,24,39,.05);box-shadow:0 4px 14px rgba(17,24,39,.04);
+    transition:transform .12s ease,box-shadow .18s ease;
+  }
+  .item:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(17,24,39,.09)}
+  .item .t{font-size:15.5px;font-weight:600;line-height:1.5;color:#1d4ed8;margin-bottom:5px}
+  .item .u{font-size:12px;color:#16a34a;margin-bottom:7px;word-break:break-all}
+  .item .s{font-size:13.5px;line-height:1.75;color:#4b5563}
+  .empty{text-align:center;color:#9ca3af;font-size:13px;padding:26px 0}
+
+  .reader{padding:18px}
+  .rbar{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+  .rbar .sp{flex:1}
+  a.mini{
+    font-size:12.5px;font-weight:600;text-decoration:none;color:#374151;background:#f3f4f6;
+    padding:7px 12px;border-radius:9px;cursor:pointer;border:0;
+  }
+  a.mini:hover{background:#e8eaee}
+  .rtitle{font-size:20px;line-height:1.45;margin:0 0 6px;font-weight:700}
+  .rmeta{font-size:12px;color:#9ca3af;word-break:break-all;margin-bottom:16px}
+  .body p{font-size:15px;line-height:1.9;color:#1f2937;margin:0 0 14px}
+  .body h{display:block;font-size:16.5px;font-weight:700;margin:22px 0 10px;color:#111827}
+  .body li{display:list-item;margin-left:18px;font-size:14.5px;line-height:1.8;color:#374151}
+  .body q,.body blockquote{display:block;margin:0 0 12px;border-left:3px solid #e5e7eb;padding-left:12px;color:#4b5563;font-size:14.5px;line-height:1.8}
+  .links{margin-top:18px;border-top:1px solid #f0f1f4;padding-top:14px}
+  .links h4{font-size:12px;color:#9ca3af;font-weight:600;margin:0 0 10px;letter-spacing:.04em}
+  .links a{display:block;font-size:13px;color:#2563eb;text-decoration:none;padding:6px 0;word-break:break-all}
+  .links a:hover{text-decoration:underline}
+  .foot{text-align:center;font-size:11.5px;color:#a1a7b3;line-height:1.8;margin-top:6px}
+  @media (max-width:420px){
+    .card{border-radius:14px;padding:14px}
+    .btn{padding:12px 16px;font-size:13px}
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="hero">
+    <div class="tag">SEARCH GATEWAY</div>
+    <h1>网页搜索</h1>
+    <p class="lede">搜索与正文都由服务器代取，你这里只要能打开这台服务器就行。</p>
+  </div>
+
+  <div class="card">
+    <form class="bar" id="sf">
+      <input id="q" type="search" placeholder="输入关键词，回车搜索" autocomplete="off" spellcheck="false" autofocus>
+      <button class="btn" type="submit" id="go">搜索</button>
+    </form>
+    <div class="hint" id="hint">结果点开后在页面内阅读，正文里的链接可以继续点。</div>
+  </div>
+
+  <div class="card" id="tokenCard" hidden>
+    <div class="hint" style="margin:0 0 10px">这台服务器设置了访问口令，请输入后继续（会保存在本机）。</div>
+    <form class="bar" id="tf">
+      <input id="tk" type="password" placeholder="访问口令" autocomplete="off">
+      <button class="btn" type="submit">保存</button>
+    </form>
+  </div>
+
+  <div class="list" id="list"></div>
+
+  <div class="card reader" id="reader" hidden>
+    <div class="rbar">
+      <a class="mini" id="back">← 返回</a>
+      <span class="sp"></span>
+      <a class="mini" id="raw" target="_blank" rel="noopener noreferrer">原页面 ↗</a>
+    </div>
+    <h2 class="rtitle" id="rt"></h2>
+    <div class="rmeta" id="rm"></div>
+    <div class="body" id="rb"></div>
+    <div class="links" id="rl" hidden></div>
+  </div>
+
+  <p class="foot">只抓取文本与链接，页面脚本不执行，图片与样式不加载。<br>部分需要登录或靠 JS 渲染的站点可能取不到正文。</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var elQ = $("q"), elHint = $("hint"), elList = $("list"), elReader = $("reader"),
+      elT = $("rt"), elM = $("rm"), elB = $("rb"), elL = $("rl"),
+      elToken = $("tokenCard"), elTk = $("tk"), elBack = $("back"), elRaw = $("raw");
+
+  var KEY = "gw_k";
+  var token = localStorage.getItem(KEY) || "";
+  var stack = [];
+  var busy = false;
+
+  function esc(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function qs(obj) {
+    var parts = [];
+    for (var k in obj) if (obj[k] != null) parts.push(k + "=" + encodeURIComponent(obj[k]));
+    if (token) parts.push("k=" + encodeURIComponent(token));
+    return parts.join("&");
+  }
+
+  function getJSON(path, params) {
+    return fetch(path + "?" + qs(params), { headers: { "X-Token": token } }).then(function (r) {
+      if (r.status === 401) {
+        elToken.hidden = false;
+        var e = new Error("需要访问口令");
+        e.auth = true;
+        throw e;
+      }
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  function say(msg, bad) {
+    elHint.textContent = msg;
+    elHint.className = "hint" + (bad ? " bad" : "");
+  }
+
+  function doSearch(q) {
+    if (!q || busy) return;
+    busy = true;
+    $("go").disabled = true;
+    elReader.hidden = true;
+    elList.hidden = false;
+    elList.innerHTML = '<div class="empty">正在搜索…</div>';
+    say("正在通过服务器检索…");
+    getJSON("/api/search", { q: q }).then(function (res) {
+      if (!res.ok) throw new Error(res.error || "搜索失败");
+      render(res);
+      say("来自 " + res.source + " · " + res.items.length + " 条结果 · " + res.ms + " ms");
+    }).catch(function (e) {
+      if (e.auth) { elList.innerHTML = ""; say("需要访问口令，请在下方输入", true); return; }
+      elList.innerHTML = '<div class="empty">没有结果</div>';
+      say(e.message, true);
+    }).then(function () {
+      busy = false;
+      $("go").disabled = false;
+    });
+  }
+
+  function render(res) {
+    if (!res.items.length) {
+      elList.innerHTML = '<div class="empty">没有搜到结果，换个关键词试试</div>';
+      return;
+    }
+    elList.innerHTML = "";
+    res.items.forEach(function (it) {
+      var d = document.createElement("div");
+      d.className = "item";
+      d.innerHTML = '<div class="t">' + esc(it.title) + '</div>' +
+                    '<div class="u">' + esc(it.url) + '</div>' +
+                    '<div class="s">' + esc(it.snippet) + '</div>';
+      d.addEventListener("click", function () { open(it.url); });
+      elList.appendChild(d);
+    });
+  }
+
+  function open(url) {
+    if (busy) return;
+    busy = true;
+    elReader.hidden = false;
+    elList.hidden = true;
+    elT.textContent = "正在读取…";
+    elM.textContent = url;
+    elB.innerHTML = "";
+    elL.hidden = true;
+    elRaw.href = url;
+    elReader.scrollIntoView({ behavior: "smooth", block: "start" });
+    getJSON("/api/read", { url: url }).then(function (res) {
+      if (!res.ok) throw new Error(res.error || "读取失败");
+      stack.push(url);
+      elT.textContent = res.title || res.host || url;
+      elM.textContent = res.url;
+      elRaw.href = res.url;
+      elB.innerHTML = "";
+      res.blocks.forEach(function (b) {
+        var el = document.createElement(b.t === "h" ? "h" : (b.t === "li" ? "li" : (b.t === "q" ? "blockquote" : "p")));
+        el.textContent = b.n;
+        elB.appendChild(el);
+      });
+      if (!res.blocks.length) {
+        elB.innerHTML = '<p>这个页面没有抽取到可读正文（可能是脚本渲染、需要登录，或内容在图片里）。</p>';
+      }
+      if (res.links && res.links.length) {
+        elL.hidden = false;
+        elL.innerHTML = "<h4>页面内链接</h4>";
+        res.links.forEach(function (l) {
+          var a = document.createElement("a");
+          a.textContent = l.t;
+          a.href = "javascript:void(0)";
+          a.addEventListener("click", function () { open(l.u); });
+          elL.appendChild(a);
+        });
+      } else {
+        elL.hidden = true;
+      }
+      say("已读取 " + (res.blocks.length) + " 段正文 · " + res.ms + " ms");
+    }).catch(function (e) {
+      if (e.auth) { elT.textContent = "需要访问口令"; say("需要访问口令，请在页面下方输入", true); return; }
+      elT.textContent = "读取失败";
+      elB.innerHTML = '<p>' + esc(e.message) + '</p>';
+      say(e.message, true);
+    }).then(function () { busy = false; });
+  }
+
+  $("sf").addEventListener("submit", function (e) {
+    e.preventDefault();
+    stack = [];
+    elReader.hidden = true;
+    var q = elQ.value.trim();
+    if (!q) return;
+    try { history.replaceState(null, "", "/search?q=" + encodeURIComponent(q)); } catch (err) {}
+    doSearch(q);
+  });
+
+  $("tf").addEventListener("submit", function (e) {
+    e.preventDefault();
+    token = elTk.value.trim();
+    localStorage.setItem(KEY, token);
+    elToken.hidden = true;
+    var q = elQ.value.trim();
+    if (q) doSearch(q);
+  });
+
+  elBack.addEventListener("click", function () {
+    if (stack.length > 1) {
+      stack.pop();
+      open(stack[stack.length - 1]);
+    } else {
+      stack = [];
+      elReader.hidden = true;
+      elList.hidden = false;
+      say("已返回结果列表");
+    }
+  });
+
+  var init = new URLSearchParams(location.search).get("q");
+  if (init) { elQ.value = init; doSearch(init); }
+})();
+</script>
+</body>
+</html>)SPAGE";
 
 // ============ 双色球数据层：内嵌历史 + 每次请求前同步最新开奖 ============
 struct Draw
@@ -983,6 +1283,1291 @@ static std::string syncJsonLocked()
     return oss.str();
 }
 
+// ============ 网页搜索 / 阅读 网关 ============
+// 只做"服务端代取内容"：服务器取回页面、抽成文本给你看，不提供 SOCKS/VPN 代理能力。
+
+static std::atomic<int> g_inflight{0};
+static const int GW_MAX_INFLIGHT = 12;   // 并发上限
+static const int GW_RATE_PER_MIN = 40;   // 每 IP 每分钟请求数
+
+struct RateLimiter
+{
+    std::mutex m;
+    std::map<std::string, std::deque<std::time_t>> hits;
+    bool allow(const std::string &ip)
+    {
+        std::lock_guard<std::mutex> lk(m);
+        std::time_t now = std::time(nullptr);
+        auto &dq = hits[ip];
+        while (!dq.empty() && now - dq.front() > 60)
+            dq.pop_front();
+        if ((int)dq.size() >= GW_RATE_PER_MIN)
+            return false;
+        dq.push_back(now);
+        if (hits.size() > 4096)
+        {
+            for (auto it = hits.begin(); it != hits.end();)
+            {
+                if (it->second.empty() || now - it->second.back() > 300)
+                    it = hits.erase(it);
+                else
+                    ++it;
+            }
+        }
+        return true;
+    }
+};
+static RateLimiter g_rl;
+
+// ---- 文本工具 ----
+static std::string toLowerStr(std::string s)
+{
+    for (auto &c : s)
+        c = (char)std::tolower((unsigned char)c);
+    return s;
+}
+
+static std::string collapseWs(const std::string &s)
+{
+    std::string o;
+    bool sp = false;
+    for (unsigned char c : s)
+    {
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\f' || c == '\v')
+        {
+            sp = true;
+            continue;
+        }
+        if (sp && !o.empty())
+            o += ' ';
+        sp = false;
+        o += (char)c;
+    }
+    return o;
+}
+
+static std::string urlDecode(const std::string &s)
+{
+    std::string o;
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        if (s[i] == '%' && i + 2 < s.size())
+        {
+            auto hx = [](char c) -> int {
+                if (c >= '0' && c <= '9') return c - '0';
+                if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+                if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+                return -1;
+            };
+            int h = hx(s[i + 1]), l = hx(s[i + 2]);
+            if (h >= 0 && l >= 0)
+            {
+                o += (char)(h * 16 + l);
+                i += 2;
+                continue;
+            }
+        }
+        else if (s[i] == '+')
+        {
+            o += ' ';
+            continue;
+        }
+        o += s[i];
+    }
+    return o;
+}
+
+static std::string urlEncode(const std::string &s)
+{
+    static const char *hex = "0123456789ABCDEF";
+    std::string o;
+    for (unsigned char c : s)
+    {
+        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~')
+            o += (char)c;
+        else if (c == ' ')
+            o += '+';
+        else
+        {
+            o += '%';
+            o += hex[c >> 4];
+            o += hex[c & 15];
+        }
+    }
+    return o;
+}
+
+static std::string htmlUnescape(const std::string &in)
+{
+    std::string o;
+    for (size_t i = 0; i < in.size(); i++)
+    {
+        if (in[i] != '&')
+        {
+            o += in[i];
+            continue;
+        }
+        size_t sc = in.find(';', i);
+        if (sc == std::string::npos || sc - i > 10)
+        {
+            o += '&';
+            continue;
+        }
+        std::string ent = in.substr(i + 1, sc - i - 1);
+        std::string rep;
+        bool ok = true;
+        if (ent == "amp") rep = "&";
+        else if (ent == "lt") rep = "<";
+        else if (ent == "gt") rep = ">";
+        else if (ent == "quot") rep = "\"";
+        else if (ent == "apos" || ent == "#39") rep = "'";
+        else if (ent == "nbsp" || ent == "ensp" || ent == "emsp" || ent == "thinsp") rep = " ";
+        else if (ent == "copy") rep = "©";
+        else if (ent == "reg") rep = "®";
+        else if (ent == "trade") rep = "™";
+        else if (ent == "mdash") rep = "—";
+        else if (ent == "ndash") rep = "–";
+        else if (ent == "hellip") rep = "…";
+        else if (ent == "middot") rep = "·";
+        else if (ent == "bull") rep = "•";
+        else if (ent == "lsquo") rep = "‘";
+        else if (ent == "rsquo") rep = "’";
+        else if (ent == "ldquo") rep = "“";
+        else if (ent == "rdquo") rep = "”";
+        else if (ent == "laquo") rep = "«";
+        else if (ent == "raquo") rep = "»";
+        else if (ent == "deg") rep = "°";
+        else if (ent == "times") rep = "×";
+        else if (ent == "divide") rep = "÷";
+        else if (ent == "permil") rep = "‰";
+        else if (ent == "euro") rep = "€";
+        else if (ent == "pound") rep = "£";
+        else if (ent == "yen") rep = "¥";
+        else if (ent == "sect") rep = "§";
+        else if (ent == "para") rep = "¶";
+        else if (ent == "plusmn") rep = "±";
+        else if (ent == "frac12") rep = "½";
+        else if (ent == "frac14") rep = "¼";
+        else if (ent == "frac34") rep = "¾";
+        else if (ent == "sup2") rep = "²";
+        else if (ent == "sup3") rep = "³";
+        else if (ent == "micro") rep = "µ";
+        else if (ent.size() > 1 && ent[0] == '#')
+        {
+            long cp = 0;
+            if (ent[1] == 'x' || ent[1] == 'X')
+            {
+                for (size_t k = 2; k < ent.size(); k++)
+                {
+                    char c = ent[k];
+                    if (c >= '0' && c <= '9') cp = cp * 16 + (c - '0');
+                    else if (c >= 'a' && c <= 'f') cp = cp * 16 + (c - 'a' + 10);
+                    else if (c >= 'A' && c <= 'F') cp = cp * 16 + (c - 'A' + 10);
+                    else { ok = false; break; }
+                }
+            }
+            else
+            {
+                for (size_t k = 1; k < ent.size(); k++)
+                {
+                    char c = ent[k];
+                    if (c >= '0' && c <= '9') cp = cp * 10 + (c - '0');
+                    else { ok = false; break; }
+                }
+            }
+            if (ok && cp > 0 && cp < 0x110000)
+            {
+                if (cp < 0x80)
+                    rep += (char)cp;
+                else if (cp < 0x800)
+                {
+                    rep += (char)(0xC0 | (cp >> 6));
+                    rep += (char)(0x80 | (cp & 0x3F));
+                }
+                else if (cp < 0x10000)
+                {
+                    rep += (char)(0xE0 | (cp >> 12));
+                    rep += (char)(0x80 | ((cp >> 6) & 0x3F));
+                    rep += (char)(0x80 | (cp & 0x3F));
+                }
+                else
+                {
+                    rep += (char)(0xF0 | (cp >> 18));
+                    rep += (char)(0x80 | ((cp >> 12) & 0x3F));
+                    rep += (char)(0x80 | ((cp >> 6) & 0x3F));
+                    rep += (char)(0x80 | (cp & 0x3F));
+                }
+            }
+            else
+                ok = false;
+        }
+        else
+            ok = false;
+
+        if (!ok)
+        {
+            o += "&";
+            continue;
+        }
+        o += rep;
+        i = sc;
+    }
+    return o;
+}
+
+static std::string stripTags(const std::string &in)
+{
+    std::string o;
+    bool inTag = false;
+    for (size_t i = 0; i < in.size(); i++)
+    {
+        char c = in[i];
+        if (!inTag && c == '<')
+        {
+            if (in.compare(i, 4, "<!--") == 0)
+            {
+                size_t e = in.find("-->", i);
+                i = (e == std::string::npos) ? in.size() : e + 2;
+                continue;
+            }
+            inTag = true;
+            continue;
+        }
+        if (inTag)
+        {
+            if (c == '>')
+            {
+                inTag = false;
+                o += ' ';
+            }
+            continue;
+        }
+        o += c;
+    }
+    return collapseWs(htmlUnescape(o));
+}
+
+// 取标签内的属性值（tag 为完整标签文本）
+static std::string attrOf(const std::string &tag, const std::string &name)
+{
+    std::string low = toLowerStr(tag);
+    std::string key = " " + name + "=";
+    size_t p = low.find(key);
+    if (p == std::string::npos)
+    {
+        key = "\t" + name + "=";
+        p = low.find(key);
+    }
+    if (p == std::string::npos)
+        return "";
+    size_t v = p + key.size();
+    if (v >= tag.size())
+        return "";
+    char q = tag[v];
+    if (q == '"' || q == '\'')
+    {
+        size_t e = tag.find(q, v + 1);
+        if (e == std::string::npos)
+            return "";
+        return htmlUnescape(tag.substr(v + 1, e - v - 1));
+    }
+    size_t e = v;
+    while (e < tag.size() && !std::isspace((unsigned char)tag[e]) && tag[e] != '>')
+        e++;
+    return htmlUnescape(tag.substr(v, e - v));
+}
+
+static std::string base64UrlDecode(const std::string &s)
+{
+    static const std::string tbl =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string o;
+    int val = 0, bits = 0;
+    for (char c : s)
+    {
+        if (c == '=')
+            break;
+        char m = (c == '-') ? '+' : (c == '_' ? '/' : c);
+        size_t p = tbl.find(m);
+        if (p == std::string::npos)
+            continue;
+        val = (val << 6) | (int)p;
+        bits += 6;
+        if (bits >= 8)
+        {
+            bits -= 8;
+            o += (char)((val >> bits) & 0xFF);
+        }
+    }
+    return o;
+}
+
+// ---- URL 解析与拼接 ----
+struct UrlParts
+{
+    std::string scheme, host, port, path;
+};
+
+static bool parseUrl(const std::string &u, UrlParts &p)
+{
+    size_t sp = u.find("://");
+    if (sp == std::string::npos)
+        return false;
+    p.scheme = toLowerStr(u.substr(0, sp));
+    if (p.scheme != "http" && p.scheme != "https")
+        return false;
+    size_t rest = sp + 3;
+    size_t slash = u.find('/', rest);
+    std::string hostport = (slash == std::string::npos) ? u.substr(rest) : u.substr(rest, slash - rest);
+    p.path = (slash == std::string::npos) ? "/" : u.substr(slash);
+    size_t at = hostport.find('@');
+    if (at != std::string::npos)
+        hostport = hostport.substr(at + 1);
+    if (hostport.empty())
+        return false;
+    if (hostport[0] == '[')
+    {
+        size_t rb = hostport.find(']');
+        if (rb == std::string::npos)
+            return false;
+        p.host = hostport.substr(1, rb - 1);
+        if (rb + 1 < hostport.size() && hostport[rb + 1] == ':')
+            p.port = hostport.substr(rb + 2);
+    }
+    else
+    {
+        size_t colon = hostport.rfind(':');
+        if (colon != std::string::npos)
+        {
+            p.host = hostport.substr(0, colon);
+            p.port = hostport.substr(colon + 1);
+        }
+        else
+            p.host = hostport;
+    }
+    if (p.host.empty())
+        return false;
+    return true;
+}
+
+static std::string originOf(const UrlParts &p)
+{
+    return p.scheme + "://" + p.host + (p.port.empty() ? "" : ":" + p.port);
+}
+
+static std::string joinUrl(const std::string &base, const std::string &href)
+{
+    std::string h = trim(href);
+    if (h.empty())
+        return "";
+    if (h.rfind("http://", 0) == 0 || h.rfind("https://", 0) == 0)
+        return h;
+    UrlParts b;
+    if (!parseUrl(base, b))
+        return "";
+    if (h.rfind("//", 0) == 0)
+        return b.scheme + ":" + h;
+    if (h[0] == '/')
+        return originOf(b) + h;
+    if (h[0] == '#')
+        return "";
+    std::string dir = b.path;
+    size_t sl = dir.rfind('/');
+    dir = (sl == std::string::npos) ? "/" : dir.substr(0, sl + 1);
+    return originOf(b) + dir + h;
+}
+
+static std::string hostOf(const std::string &u)
+{
+    UrlParts p;
+    if (!parseUrl(u, p))
+        return "";
+    return p.host;
+}
+
+// ---- SSRF 防护 ----
+static bool isForbiddenV4(uint32_t ip)
+{
+    auto in = [ip](uint32_t net, int bits) {
+        uint32_t mask = (bits == 0) ? 0u : (0xFFFFFFFFu << (32 - bits));
+        return (ip & mask) == net;
+    };
+    return in(0x00000000u, 8) ||   // 0/8
+           in(0x0A000000u, 8) ||   // 10/8
+           in(0x64400000u, 10) ||  // 100.64/10 CGNAT
+           in(0x7F000000u, 8) ||   // 127/8
+           in(0xA9FE0000u, 16) ||  // 169.254/16 云元数据
+           in(0xAC100000u, 12) ||  // 172.16/12
+           in(0xC0A80000u, 16) ||  // 192.168/16
+           in(0xC0000000u, 24) ||  // 192.0.0/24
+           in(0xC0000200u, 24) ||  // 192.0.2/24
+           in(0xC6336400u, 24) ||  // 198.51.100/24
+           in(0xCB007100u, 24) ||  // 203.0.113/24
+           in(0xC6120000u, 15) ||  // 198.18/15
+           in(0xE0000000u, 4) ||   // 224/4 组播
+           in(0xF0000000u, 4);     // 240/4 保留
+}
+
+static bool isForbiddenV6(const unsigned char *b)
+{
+    static const unsigned char lo[16] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1};
+    bool allZero = true, loop = true;
+    for (int i = 0; i < 16; i++)
+    {
+        if (b[i]) allZero = false;
+        if (b[i] != lo[i]) loop = false;
+    }
+    if (allZero || loop) return true;                        // :: 与 ::1
+    if ((b[0] & 0xFE) == 0xFC) return true;                  // fc00::/7
+    if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return true;  // fe80::/10
+    if (b[0] == 0xFF) return true;                           // ff00::/8
+    bool mapped = true;
+    for (int i = 0; i < 10; i++)
+        if (b[i]) { mapped = false; break; }
+    if (mapped && b[10] == 0xFF && b[11] == 0xFF)
+    {
+        uint32_t ip = ((uint32_t)b[12] << 24) | ((uint32_t)b[13] << 16) |
+                      ((uint32_t)b[14] << 8) | b[15];
+        return isForbiddenV4(ip);
+    }
+    return false;
+}
+
+static bool hostAllowed(const std::string &host)
+{
+    std::string h = toLowerStr(host);
+    if (h.empty())
+        return false;
+    // 仅本地自测用：放开内网/回环限制（线上不要设置）
+    if (std::getenv("GW_ALLOW_PRIVATE"))
+        return true;
+    if (h == "localhost" || h == "localhost.localdomain" || h == "metadata.google.internal")
+        return false;
+    auto endsWith = [&h](const char *suf) {
+        size_t n = std::strlen(suf);
+        return h.size() >= n && h.compare(h.size() - n, n, suf) == 0;
+    };
+    if (endsWith(".local") || endsWith(".internal") || endsWith(".localhost") || endsWith(".home"))
+        return false;
+
+    // IP 字面量：直接判断，避免依赖解析
+    unsigned char buf[16];
+    if (inet_pton(AF_INET, h.c_str(), buf) == 1)
+    {
+        uint32_t ip = ((uint32_t)buf[0] << 24) | ((uint32_t)buf[1] << 16) |
+                      ((uint32_t)buf[2] << 8) | buf[3];
+        return !isForbiddenV4(ip);
+    }
+    if (inet_pton(AF_INET6, h.c_str(), buf) == 1)
+        return !isForbiddenV6(buf);
+
+    // 域名：解析后逐个地址校验，挡住指向内网的域名
+    struct addrinfo hints{};
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+    struct addrinfo *res = nullptr;
+    if (getaddrinfo(h.c_str(), nullptr, &hints, &res) != 0 || !res)
+        return false;
+    bool ok = true;
+    for (struct addrinfo *ai = res; ai; ai = ai->ai_next)
+    {
+        if (ai->ai_family == AF_INET)
+        {
+            auto *sa = (struct sockaddr_in *)ai->ai_addr;
+            if (isForbiddenV4(ntohl(sa->sin_addr.s_addr))) { ok = false; break; }
+        }
+        else if (ai->ai_family == AF_INET6)
+        {
+            auto *sa = (struct sockaddr_in6 *)ai->ai_addr;
+            if (isForbiddenV6(sa->sin6_addr.s6_addr)) { ok = false; break; }
+        }
+    }
+    freeaddrinfo(res);
+    return ok;
+}
+
+// ---- 抓取 ----
+struct FetchResult
+{
+    bool ok = false;
+    long status = 0;
+    std::string body, ctype, location, error, finalUrl;
+    bool tooBig = false;
+};
+
+struct CapBuf
+{
+    std::string s;
+    size_t max = 0;
+    bool over = false;
+};
+
+static size_t capWrite(char *p, size_t sz, size_t n, void *ud)
+{
+    auto *b = (CapBuf *)ud;
+    size_t len = sz * n;
+    if (b->s.size() + len > b->max)
+    {
+        b->over = true;
+        return 0;
+    }
+    b->s.append(p, len);
+    return len;
+}
+
+struct HdrCtx
+{
+    std::string ctype, location;
+};
+
+static std::string hdrField(const std::string &line, const char *name)
+{
+    std::string low = toLowerStr(line);
+    std::string key = std::string(name) + ":";
+    if (low.rfind(key, 0) != 0)
+        return "";
+    return trim(line.substr(key.size()));
+}
+
+static size_t hdrCb(char *p, size_t sz, size_t n, void *ud)
+{
+    auto *h = (HdrCtx *)ud;
+    std::string line(p, sz * n);
+    while (!line.empty() && (line.back() == '\n' || line.back() == '\r'))
+        line.pop_back();
+    std::string ct = hdrField(line, "content-type");
+    if (!ct.empty())
+        h->ctype = ct;
+    std::string loc = hdrField(line, "location");
+    if (!loc.empty())
+        h->location = loc;
+    return sz * n;
+}
+
+static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeoutMs,
+                            CURL *reuse = nullptr)
+{
+    FetchResult r;
+    bool own = (reuse == nullptr);
+    CURL *h = own ? curl_easy_init() : reuse;
+    if (!h)
+    {
+        r.error = "初始化请求失败";
+        return r;
+    }
+    if (!own)
+        curl_easy_reset(h); // reset 会保留连接池与 cookie
+    CapBuf buf;
+    buf.max = maxBytes;
+    HdrCtx hc;
+
+    curl_easy_setopt(h, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, capWrite);
+    curl_easy_setopt(h, CURLOPT_WRITEDATA, &buf);
+    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, hdrCb);
+    curl_easy_setopt(h, CURLOPT_HEADERDATA, &hc);
+    curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, timeoutMs);
+    curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, 4000L);
+    curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L); // 重定向逐跳自己跟，每跳都校验
+    curl_easy_setopt(h, CURLOPT_ACCEPT_ENCODING, "");
+    curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(h, CURLOPT_COOKIEFILE, ""); // 启用内存 cookie，跨跳保留会话
+    curl_easy_setopt(h, CURLOPT_USERAGENT,
+                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                     "(KHTML, like Gecko) Chrome/120.0 Safari/537.36");
+    struct curl_slist *hdrs = nullptr;
+    hdrs = curl_slist_append(hdrs, "Accept: text/html,application/xhtml+xml,*/*;q=0.8");
+    hdrs = curl_slist_append(hdrs, "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8");
+    curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs);
+
+    CURLcode rc = curl_easy_perform(h);
+    curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &r.status);
+    curl_slist_free_all(hdrs);
+    if (own)
+        curl_easy_cleanup(h);
+
+    r.ctype = hc.ctype;
+    r.location = hc.location;
+    r.body = std::move(buf.s);
+    if (buf.over)
+    {
+        r.tooBig = true;
+        r.error = "页面超过大小上限";
+        return r;
+    }
+    if (rc != CURLE_OK)
+    {
+        r.error = std::string("请求失败：") + curl_easy_strerror(rc);
+        return r;
+    }
+    r.ok = true;
+    return r;
+}
+
+static FetchResult fetchSafe(const std::string &urlIn, size_t maxBytes, long timeoutMs,
+                            int maxHops, std::string &err)
+{
+    std::string cur = trim(urlIn);
+    CURL *h = curl_easy_init();
+    struct HandleGuard
+    {
+        CURL *h;
+        ~HandleGuard() { if (h) curl_easy_cleanup(h); }
+    } guard{h};
+    if (!h)
+    {
+        err = "初始化请求失败";
+        return {};
+    }
+    for (int hop = 0; hop <= maxHops; hop++)
+    {
+        UrlParts u;
+        if (!parseUrl(cur, u))
+        {
+            err = "链接格式不合法（只支持 http/https）";
+            return {};
+        }
+        if (!hostAllowed(u.host))
+        {
+            err = "目标地址不允许访问（内网或保留地址）";
+            return {};
+        }
+        FetchResult r = fetchOnce(cur, maxBytes, timeoutMs, h);
+        if (!r.ok)
+        {
+            err = r.error.empty() ? "请求失败" : r.error;
+            return r;
+        }
+        if ((r.status == 301 || r.status == 302 || r.status == 303 ||
+             r.status == 307 || r.status == 308) &&
+            !r.location.empty())
+        {
+            std::string nxt = joinUrl(cur, r.location);
+            if (nxt.empty())
+            {
+                err = "重定向地址不合法";
+                return {};
+            }
+            cur = nxt;
+            continue;
+        }
+        r.finalUrl = cur;
+        return r;
+    }
+    err = "重定向次数过多";
+    return {};
+}
+
+// ---- 字符集 ----
+static std::string charsetOf(const FetchResult &r)
+{
+    std::string ct = toLowerStr(r.ctype);
+    size_t p = ct.find("charset=");
+    if (p != std::string::npos)
+    {
+        std::string cs = trim(r.ctype.substr(p + 8));
+        size_t semi = cs.find(';');
+        if (semi != std::string::npos)
+            cs = cs.substr(0, semi);
+        cs = trim(cs);
+        if (!cs.empty())
+            return cs;
+    }
+    std::string head = toLowerStr(r.body.substr(0, 2048));
+    p = head.find("charset=");
+    if (p != std::string::npos)
+    {
+        size_t s = p + 8;
+        if (s < head.size() && (head[s] == '"' || head[s] == '\''))
+            s++;
+        size_t e = s;
+        while (e < head.size() && (std::isalnum((unsigned char)head[e]) || head[e] == '-' || head[e] == '_'))
+            e++;
+        if (e > s)
+            return head.substr(s, e - s);
+    }
+    return "utf-8";
+}
+
+static std::string toUtf8(const std::string &s, const std::string &from)
+{
+    std::string f = toLowerStr(from);
+    if (f.empty() || f == "utf-8" || f == "utf8" || f == "us-ascii" || f == "ascii")
+        return s;
+    iconv_t cd = iconv_open("UTF-8", from.c_str());
+    if (cd == (iconv_t)-1)
+        return s;
+    std::string out(s.size() * 2 + 32, '\0');
+    char *inp = const_cast<char *>(s.data());
+    size_t inLeft = s.size();
+    char *outp = &out[0];
+    size_t outLeft = out.size();
+    size_t rc = iconv(cd, &inp, &inLeft, &outp, &outLeft);
+    if (rc == (size_t)-1 && outLeft == 0 && inLeft > 0)
+    {
+        size_t used = out.size();
+        out.resize(out.size() + inLeft * 2 + 32);
+        outp = &out[used];
+        outLeft = out.size() - used;
+        iconv(cd, &inp, &inLeft, &outp, &outLeft);
+    }
+    size_t used = out.size() - outLeft;
+    iconv_close(cd);
+    return out.substr(0, used);
+}
+
+// ---- 搜索结果 ----
+struct SearchItem
+{
+    std::string title, url, snippet, host;
+};
+
+static std::string ddgRealUrl(const std::string &href)
+{
+    std::string h = href;
+    if (h.rfind("//", 0) == 0)
+        h = "https:" + h;
+    size_t p = h.find("uddg=");
+    if (p != std::string::npos)
+    {
+        size_t s = p + 5;
+        size_t e = h.find('&', s);
+        if (e == std::string::npos)
+            e = h.size();
+        return urlDecode(h.substr(s, e - s));
+    }
+    return h;
+}
+
+static void parseDdg(const std::string &h, std::vector<SearchItem> &out)
+{
+    size_t p = 0;
+    while ((p = h.find("result__a", p)) != std::string::npos)
+    {
+        size_t tagStart = h.rfind('<', p);
+        size_t tagEnd = h.find('>', p);
+        if (tagStart == std::string::npos || tagEnd == std::string::npos)
+            break;
+        std::string tag = h.substr(tagStart, tagEnd - tagStart + 1);
+        std::string href = attrOf(tag, "href");
+        size_t aEnd = h.find("</a>", tagEnd);
+        if (aEnd == std::string::npos)
+            break;
+        std::string title = stripTags(h.substr(tagEnd + 1, aEnd - tagEnd - 1));
+
+        std::string snippet;
+        size_t sp = h.find("result__snippet", aEnd);
+        if (sp != std::string::npos && sp - aEnd < 2000)
+        {
+            size_t gt = h.find('>', sp);
+            size_t se = (gt == std::string::npos) ? std::string::npos : h.find("</a>", gt);
+            if (gt != std::string::npos && se != std::string::npos && se - gt < 6000)
+                snippet = stripTags(h.substr(gt + 1, se - gt - 1));
+        }
+
+        std::string url = ddgRealUrl(href);
+        if (!url.empty() && !title.empty() && url.rfind("http", 0) == 0)
+        {
+            SearchItem it;
+            it.title = title;
+            it.url = url;
+            it.snippet = snippet;
+            it.host = hostOf(url);
+            out.push_back(it);
+        }
+        p = aEnd + 4;
+    }
+}
+
+static void parseBing(const std::string &h, std::vector<SearchItem> &out)
+{
+    size_t p = 0;
+    while ((p = h.find("b_algo", p)) != std::string::npos)
+    {
+        size_t next = h.find("b_algo", p + 6);
+        size_t segEnd = (next == std::string::npos) ? h.size() : next;
+        std::string seg = h.substr(p, segEnd - p);
+
+        size_t h2 = seg.find("<h2");
+        if (h2 == std::string::npos) { p = segEnd; continue; }
+        size_t a = seg.find("<a", h2);
+        if (a == std::string::npos) { p = segEnd; continue; }
+        size_t aGt = seg.find('>', a);
+        size_t aEnd = seg.find("</a>", aGt);
+        if (aGt == std::string::npos || aEnd == std::string::npos) { p = segEnd; continue; }
+
+        std::string href = attrOf(seg.substr(a, aGt - a + 1), "href");
+        std::string title = stripTags(seg.substr(aGt + 1, aEnd - aGt - 1));
+
+        // Bing 会把外链包成 bing.com/ck/a?...&u=a1<base64url>
+        if (href.find("bing.com/ck/a") != std::string::npos)
+        {
+            size_t u = href.find("u=a1");
+            if (u != std::string::npos)
+            {
+                size_t e = href.find('&', u);
+                if (e == std::string::npos)
+                    e = href.size();
+                std::string dec = base64UrlDecode(href.substr(u + 4, e - u - 4));
+                if (dec.rfind("http", 0) == 0)
+                    href = dec;
+            }
+        }
+
+        // 摘要：Bing 的版式会变，先找 <p>，再退回整段纯文本
+        std::string rest = seg.substr(aEnd + 4);
+        size_t ct = rest.find("<cite");
+        if (ct != std::string::npos)
+        {
+            size_t ce = rest.find("</cite>", ct);
+            if (ce != std::string::npos)
+                rest.erase(ct, ce - ct + 7);
+        }
+        std::string snippet;
+        size_t pp = rest.find("<p");
+        if (pp != std::string::npos)
+        {
+            size_t pg = rest.find('>', pp);
+            size_t pe = rest.find("</p>", pg == std::string::npos ? pp : pg);
+            if (pg != std::string::npos && pe != std::string::npos)
+                snippet = stripTags(rest.substr(pg + 1, pe - pg - 1));
+        }
+        if (snippet.size() < 20)
+        {
+            std::string t = stripTags(rest);
+            if (t.size() >= 20)
+                snippet = t.substr(0, 300);
+        }
+
+        if (!href.empty() && !title.empty() && href.rfind("http", 0) == 0)
+        {
+            SearchItem it;
+            it.title = title;
+            it.url = href;
+            it.snippet = snippet;
+            it.host = hostOf(href);
+            out.push_back(it);
+        }
+        p = segEnd;
+    }
+}
+
+static const char *envOr(const char *key, const char *def)
+{
+    const char *v = std::getenv(key);
+    return (v && *v) ? v : def;
+}
+
+// 依次尝试搜索源，返回实际使用的源名称
+static std::string doSearch(const std::string &q, std::vector<SearchItem> &out, std::string &err)
+{
+    std::string ddgBase = envOr("SEARCH_DDG", "https://html.duckduckgo.com/html/?q=");
+    std::string bingBase = envOr("SEARCH_BING", "https://www.bing.com/search?q=");
+    std::string srcs = envOr("SEARCH_SOURCES", "ddg,bing");
+    std::string eq = urlEncode(q);
+
+    struct Src
+    {
+        std::string name, url;
+        bool ddg;
+    };
+    std::vector<Src> list;
+    if (srcs.find("ddg") != std::string::npos)
+        list.push_back({"DuckDuckGo", ddgBase + eq, true});
+    if (srcs.find("bing") != std::string::npos)
+        list.push_back({"Bing", bingBase + eq + "&count=20", false});
+
+    std::string lastErr;
+    for (auto &s : list)
+    {
+        std::string e2;
+        FetchResult r = fetchSafe(s.url, 3 * 1024 * 1024, 12000, 3, e2);
+        if (!r.ok)
+        {
+            lastErr = s.name + "：" + e2;
+            continue;
+        }
+        if (r.status != 200)
+        {
+            lastErr = s.name + "：HTTP " + std::to_string(r.status);
+            continue;
+        }
+        // 被风控时常见几百字节甚至 1 字节的“空响应”，换个源再试
+        if (r.body.size() < 512)
+        {
+            lastErr = s.name + "：响应过于精简，可能被拦截";
+            continue;
+        }
+        std::string body = toUtf8(r.body, charsetOf(r));
+        std::vector<SearchItem> got;
+        if (s.ddg)
+            parseDdg(body, got);
+        else
+            parseBing(body, got);
+        if (!got.empty())
+        {
+            out = got;
+            return s.name;
+        }
+        lastErr = s.name + "：没有解析到结果";
+    }
+    err = lastErr.empty() ? "搜索源均不可用" : lastErr;
+    return "";
+}
+
+// ---- 正文抽取 ----
+struct Block
+{
+    std::string type, text;
+};
+struct LinkItem
+{
+    std::string title, url;
+};
+
+static void dropTagRange(std::string &s, const char *tag)
+{
+    std::string open = std::string("<") + tag;
+    std::string close = std::string("</") + tag;
+    size_t p = 0;
+    while (true)
+    {
+        std::string low = toLowerStr(s);
+        size_t a = low.find(open, p);
+        if (a == std::string::npos)
+            break;
+        char nc = (a + open.size() < s.size()) ? s[a + open.size()] : '>';
+        if (!(nc == '>' || std::isspace((unsigned char)nc) || nc == '/'))
+        {
+            p = a + 1;
+            continue;
+        }
+        size_t b = low.find(close, a);
+        if (b == std::string::npos)
+            break;
+        size_t bEnd = s.find('>', b);
+        if (bEnd == std::string::npos)
+            break;
+        s.erase(a, bEnd - a + 1);
+        p = a;
+    }
+}
+
+// 整页文本兜底：div 堆版式的页面往往没有 <p>，按块级标签切行后取长行
+static void extractDense(const std::string &s, std::vector<Block> &out)
+{
+    static const char *blockTags[] = {"br", "div", "p", "li", "ul", "ol", "tr", "td", "th",
+                                      "table", "section", "article", "h1", "h2", "h3", "h4",
+                                      "h5", "h6", "blockquote", "pre", "dd", "dt", "dl",
+                                      "hr", "figure", "figcaption", "main", "details", "summary"};
+    std::string text;
+    text.reserve(s.size() / 2);
+    size_t i = 0;
+    while (i < s.size())
+    {
+        if (s[i] != '<')
+        {
+            text += s[i++];
+            continue;
+        }
+        if (s.compare(i, 3, "<!--") == 0)
+        {
+            size_t e = s.find("-->", i);
+            i = (e == std::string::npos) ? s.size() : e + 3;
+            continue;
+        }
+        size_t j = i + 1;
+        if (j < s.size() && s[j] == '/')
+            j++;
+        size_t ns = j;
+        while (j < s.size() && std::isalnum((unsigned char)s[j]))
+            j++;
+        std::string name = toLowerStr(s.substr(ns, j - ns));
+        size_t gt = s.find('>', j);
+        if (gt == std::string::npos)
+            break;
+        for (const char *bt : blockTags)
+            if (name == bt)
+            {
+                text += '\n';
+                break;
+            }
+        i = gt + 1;
+    }
+
+    std::string un = htmlUnescape(text);
+    std::string cur, prev;
+    auto flush = [&]() {
+        std::string t = collapseWs(cur);
+        cur.clear();
+        if (t.size() < 2)
+            return;
+        // 模板占位符、JS 片段、页脚备案信息不是正文
+        if (t.find("{{") != std::string::npos || t.find("}}") != std::string::npos)
+            return;
+        if (t.find("京ICP") != std::string::npos || t.find("公网安备") != std::string::npos ||
+            t.find("版权所有") != std::string::npos ||
+            toLowerStr(t).find("copyright") != std::string::npos)
+            return;
+        if (t[0] == '=' || t[0] == '+' || t[0] == ';')
+            return;
+        size_t cjk = 0;
+        for (unsigned char c : t)
+            if (c >= 0xE0)
+                cjk++;
+        if (cjk < 8 && t.size() < 40)
+            return;
+        if (t == prev)
+            return;
+        prev = t;
+        if (t.size() > 4000)
+            t = t.substr(0, 4000);
+        Block b;
+        b.type = "p";
+        b.text = t;
+        out.push_back(b);
+    };
+    for (char c : un)
+    {
+        if (c == '\n')
+            flush();
+        else
+            cur += c;
+        if (out.size() >= 150)
+            break;
+    }
+    if (out.size() < 150)
+        flush();
+}
+
+static bool extractReadable(const std::string &rawBody, const std::string &baseUrl,
+                            std::string &title, std::vector<Block> &blocks,
+                            std::vector<LinkItem> &links)
+{
+    std::string s = rawBody;
+
+    // 去掉注释
+    {
+        size_t p = 0;
+        while ((p = s.find("<!--", p)) != std::string::npos)
+        {
+            size_t e = s.find("-->", p);
+            if (e == std::string::npos)
+            {
+                s.erase(p);
+                break;
+            }
+            s.erase(p, e + 3 - p);
+        }
+    }
+    for (const char *t : {"script", "style", "noscript", "svg", "iframe", "template",
+                          "form", "nav", "footer", "header", "aside", "button", "select"})
+        dropTagRange(s, t);
+
+    // 标题
+    {
+        std::string low = toLowerStr(s);
+        size_t a = low.find("<title");
+        if (a != std::string::npos)
+        {
+            size_t gt = s.find('>', a);
+            size_t e = (gt == std::string::npos) ? std::string::npos : low.find("</title", gt);
+            if (gt != std::string::npos && e != std::string::npos)
+                title = stripTags(s.substr(gt + 1, e - gt - 1));
+        }
+    }
+
+    // 优先正文容器
+    {
+        std::string low = toLowerStr(s);
+        size_t art = low.find("<article");
+        size_t end = std::string::npos;
+        if (art != std::string::npos)
+            end = low.find("</article>", art);
+        if (art != std::string::npos && end != std::string::npos && end - art > 400)
+            s = s.substr(art, end - art + 10);
+    }
+
+    // 块级元素
+    static const char *blockTags[] = {"h1", "h2", "h3", "h4", "p", "li", "blockquote", "pre"};
+    size_t i = 0;
+    while (i < s.size() && blocks.size() < 160)
+    {
+        if (s[i] != '<')
+        {
+            i++;
+            continue;
+        }
+        size_t j = i + 1;
+        bool closing = false;
+        if (j < s.size() && s[j] == '/')
+        {
+            closing = true;
+            j++;
+        }
+        size_t ns = j;
+        while (j < s.size() && std::isalnum((unsigned char)s[j]))
+            j++;
+        std::string name = toLowerStr(s.substr(ns, j - ns));
+        if (closing || name.empty())
+        {
+            i = j;
+            continue;
+        }
+        size_t gt = s.find('>', j);
+        if (gt == std::string::npos)
+            break;
+
+        bool isBlock = false;
+        for (const char *bt : blockTags)
+            if (name == bt)
+            {
+                isBlock = true;
+                break;
+            }
+        if (!isBlock)
+        {
+            i = gt + 1;
+            continue;
+        }
+
+        size_t closePos = toLowerStr(s).find("</" + name, gt);
+        std::string inner;
+        if (closePos == std::string::npos)
+        {
+            inner = s.substr(gt + 1, std::min<size_t>(1200, s.size() - gt - 1));
+            i = gt + 1;
+        }
+        else
+        {
+            inner = s.substr(gt + 1, closePos - gt - 1);
+            size_t cb = s.find('>', closePos);
+            i = (cb == std::string::npos) ? s.size() : cb + 1;
+        }
+
+        std::string text = stripTags(inner);
+        size_t cjk = 0;
+        for (unsigned char c : text)
+            if (c >= 0xE0)
+                cjk++;
+        bool longEnough = (cjk >= 12) || (text.size() >= 60);
+        if (name == "h1" || name == "h2" || name == "h3" || name == "h4")
+        {
+            if (text.size() >= 2 && text.size() <= 200)
+            {
+                Block b;
+                b.type = "h";
+                b.text = text;
+                blocks.push_back(b);
+            }
+        }
+        else if (longEnough && text.size() <= 4000)
+        {
+            Block b;
+            b.type = (name == "li") ? "li" : (name == "blockquote" ? "q" : "p");
+            b.text = text;
+            blocks.push_back(b);
+        }
+    }
+
+    // 页内链接
+    {
+        std::map<std::string, bool> seen;
+        std::string lowS = toLowerStr(s);
+        size_t p = 0;
+        while ((p = lowS.find("<a", p)) != std::string::npos && links.size() < 24)
+        {
+            size_t gt = s.find('>', p);
+            if (gt == std::string::npos)
+                break;
+            std::string tag = s.substr(p, gt - p + 1);
+            std::string href = attrOf(tag, "href");
+            size_t aEnd = lowS.find("</a>", gt);
+            std::string text = (aEnd == std::string::npos) ? "" : stripTags(s.substr(gt + 1, aEnd - gt - 1));
+            if (!href.empty() && !text.empty() && text.size() <= 80)
+            {
+                std::string u = joinUrl(baseUrl, href);
+                // 搜索结果页的跳转包装（?uddg=）还原成真实地址
+                if (u.find("uddg=") != std::string::npos)
+                    u = ddgRealUrl(u);
+                if (!u.empty() && u.rfind("http", 0) == 0 && !seen.count(u))
+                {
+                    seen[u] = true;
+                    LinkItem li;
+                    li.title = text;
+                    li.url = u;
+                    links.push_back(li);
+                }
+            }
+            p = gt + 1;
+        }
+    }
+
+    if (blocks.size() < 6)
+    {
+        std::vector<Block> dense;
+        extractDense(s, dense);
+        if (dense.size() > blocks.size())
+            blocks.swap(dense);
+    }
+
+    return !blocks.empty();
+}
+
+static std::string jstr(const std::string &s)
+{
+    return "\"" + jsonEscape(s) + "\"";
+}
+
+static std::string queryParam(const std::string &path, const std::string &key)
+{
+    size_t q = path.find('?');
+    if (q == std::string::npos)
+        return "";
+    std::string qs = path.substr(q + 1);
+    size_t p = 0;
+    while (p <= qs.size())
+    {
+        size_t amp = qs.find('&', p);
+        std::string kv = qs.substr(p, amp == std::string::npos ? std::string::npos : amp - p);
+        size_t eq = kv.find('=');
+        if (eq != std::string::npos && kv.substr(0, eq) == key)
+            return urlDecode(kv.substr(eq + 1));
+        if (amp == std::string::npos)
+            break;
+        p = amp + 1;
+    }
+    return "";
+}
+
+static std::string headerValue(const std::string &raw, const std::string &name)
+{
+    size_t he = raw.find("\r\n\r\n");
+    std::string head = toLowerStr(raw.substr(0, he == std::string::npos ? raw.size() : he));
+    std::string key = "\r\n" + toLowerStr(name) + ":";
+    size_t p = head.find(key);
+    if (p == std::string::npos)
+        return "";
+    size_t s = p + key.size();
+    size_t e = head.find("\r\n", s);
+    return trim(raw.substr(s, e == std::string::npos ? std::string::npos : e - s));
+}
+
+// 未设置 SEARCH_TOKEN 时放行（只靠限流保护）
+static bool gatewayAllowed(const std::string &path, const std::string &raw, std::string &why)
+{
+    const char *tok = std::getenv("SEARCH_TOKEN");
+    if (!tok || !*tok)
+        return true;
+    std::string want = tok;
+    if (queryParam(path, "k") == want)
+        return true;
+    if (headerValue(raw, "x-token") == want)
+        return true;
+    why = "需要访问口令";
+    return false;
+}
+
 // ============ HTTP 工具 ============
 struct Request
 {
@@ -1169,6 +2754,163 @@ void handleClient(int clientFd)
         std::string resp = makeResponse(200, body, "application/json; charset=utf-8");
         send(clientFd, resp.c_str(), resp.size(), 0);
         close(clientFd);
+        return;
+    }
+
+    // ---- 网页搜索/阅读：页面 ----
+    if (path == "/search" || path == "/search/")
+    {
+        std::string resp = makeResponse(200, std::string(SEARCH_PAGE_HTML), "text/html; charset=utf-8");
+        send(clientFd, resp.c_str(), resp.size(), 0);
+        close(clientFd);
+        return;
+    }
+
+    // ---- 网页搜索/阅读：接口 ----
+    if (path == "/api/search" || path == "/api/read")
+    {
+        auto reply = [&](int code, const std::string &b) {
+            std::string resp = makeResponse(code, b, "application/json; charset=utf-8");
+            send(clientFd, resp.c_str(), resp.size(), 0);
+            close(clientFd);
+        };
+
+        std::string why;
+        if (!gatewayAllowed(req.path, buffer, why))
+        {
+            reply(401, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(why) + "\"}");
+            return;
+        }
+
+        // 限流：优先取代理传来的真实客户端 IP
+        std::string ip = headerValue(buffer, "x-forwarded-for");
+        size_t comma = ip.find(',');
+        if (comma != std::string::npos)
+            ip = trim(ip.substr(0, comma));
+        if (ip.empty())
+        {
+            struct sockaddr_storage ss{};
+            socklen_t sl = sizeof(ss);
+            if (getpeername(clientFd, (struct sockaddr *)&ss, &sl) == 0)
+            {
+                char hb[64] = {0};
+                if (ss.ss_family == AF_INET)
+                    inet_ntop(AF_INET, &((struct sockaddr_in *)&ss)->sin_addr, hb, sizeof(hb));
+                else if (ss.ss_family == AF_INET6)
+                    inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&ss)->sin6_addr, hb, sizeof(hb));
+                ip = hb;
+            }
+        }
+        if (ip.empty())
+            ip = "unknown";
+        if (!g_rl.allow(ip))
+        {
+            reply(429, "{\"ok\":false,\"error\":\"请求太频繁，请稍后再试\"}");
+            return;
+        }
+        if (g_inflight.load() >= GW_MAX_INFLIGHT)
+        {
+            reply(503, "{\"ok\":false,\"error\":\"服务器正忙，请稍后再试\"}");
+            return;
+        }
+        g_inflight++;
+
+        auto started = std::chrono::steady_clock::now();
+        auto elapsedMs = [&started]() {
+            return (long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                       std::chrono::steady_clock::now() - started)
+                .count();
+        };
+
+        if (path == "/api/search")
+        {
+            std::string q = trim(queryParam(req.path, "q"));
+            if (q.empty() || q.size() > 200)
+            {
+                g_inflight--;
+                reply(400, "{\"ok\":false,\"error\":\"请输入 1-200 字的关键词\"}");
+                return;
+            }
+            std::vector<SearchItem> items;
+            std::string err;
+            std::string source = doSearch(q, items, err);
+            g_inflight--;
+
+            if (source.empty())
+            {
+                reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(err) + "\"}");
+                return;
+            }
+            std::string b = "{\"ok\":true,\"source\":\"" + jsonEscape(source) +
+                            "\",\"q\":\"" + jsonEscape(q) + "\",\"ms\":" +
+                            std::to_string(elapsedMs()) + ",\"items\":[";
+            for (size_t i = 0; i < items.size(); i++)
+            {
+                if (i)
+                    b += ",";
+                b += "{\"title\":\"" + jsonEscape(items[i].title) + "\",\"url\":\"" +
+                     jsonEscape(items[i].url) + "\",\"snippet\":\"" +
+                     jsonEscape(items[i].snippet) + "\",\"host\":\"" +
+                     jsonEscape(items[i].host) + "\"}";
+            }
+            b += "]}";
+            reply(200, b);
+            return;
+        }
+
+        // /api/read
+        std::string url = trim(queryParam(req.path, "url"));
+        if (url.empty() || url.size() > 2048)
+        {
+            g_inflight--;
+            reply(400, "{\"ok\":false,\"error\":\"缺少 url 参数\"}");
+            return;
+        }
+        std::string err;
+        FetchResult r = fetchSafe(url, 2 * 1024 * 1024, 15000, 5, err);
+        if (!r.ok)
+        {
+            g_inflight--;
+            reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(err) + "\"}");
+            return;
+        }
+        if (r.status != 200 && r.status != 203 && r.status != 206)
+        {
+            g_inflight--;
+            reply(502, "{\"ok\":false,\"error\":\"目标站点返回 HTTP " +
+                           std::to_string(r.status) + "\"}");
+            return;
+        }
+        std::string html = toUtf8(r.body, charsetOf(r));
+        std::string title;
+        std::vector<Block> blocks;
+        std::vector<LinkItem> links;
+        bool got = extractReadable(html, r.finalUrl, title, blocks, links);
+        g_inflight--;
+
+        std::string b = "{\"ok\":true,";
+        if (!got)
+            b += "\"thin\":true,";
+        b += "\"url\":\"" + jsonEscape(r.finalUrl) +
+             "\",\"host\":\"" + jsonEscape(hostOf(r.finalUrl)) +
+             "\",\"title\":\"" + jsonEscape(title) +
+             "\",\"ms\":" + std::to_string(elapsedMs()) + ",\"blocks\":[";
+        for (size_t i = 0; i < blocks.size(); i++)
+        {
+            if (i)
+                b += ",";
+            b += "{\"t\":\"" + blocks[i].type + "\",\"n\":\"" + jsonEscape(blocks[i].text) + "\"}";
+        }
+        b += "],\"links\":[";
+        for (size_t i = 0; i < links.size(); i++)
+        {
+            if (i)
+                b += ",";
+            b += "{\"t\":\"" + jsonEscape(links[i].title) + "\",\"u\":\"" +
+                 jsonEscape(links[i].url) + "\"}";
+        }
+        b += "]}";
+        reply(200, b);
         return;
     }
 
