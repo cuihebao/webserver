@@ -585,6 +585,12 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   .links h4{font-size:12px;color:#9ca3af;font-weight:600;margin:0 0 10px;letter-spacing:.04em}
   .links a{display:block;font-size:13px;color:#2563eb;text-decoration:none;padding:6px 0;word-break:break-all}
   .links a:hover{text-decoration:underline}
+  .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:0 0 18px}
+  .imgs figure{margin:0;border-radius:10px;overflow:hidden;background:#f6f7f9;border:1px solid rgba(17,24,39,.05)}
+  .imgs img{display:block;width:100%;height:170px;object-fit:contain;background:#fff;cursor:zoom-in}
+  .imgs img:hover{opacity:.92}
+  .imgs figcaption{font-size:11.5px;color:#9ca3af;padding:6px 8px;line-height:1.5;word-break:break-all}
+  .imgtip{font-size:12px;color:#b45309;margin:-8px 0 16px}
   .foot{text-align:center;font-size:11.5px;color:#a1a7b3;line-height:1.8;margin-top:6px}
   @media (max-width:420px){
     .card{border-radius:14px;padding:14px}
@@ -621,16 +627,19 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   <div class="card reader" id="reader" hidden>
     <div class="rbar">
       <a class="mini" id="back">← 返回</a>
+      <a class="mini" id="im">隐藏图片</a>
       <span class="sp"></span>
       <a class="mini" id="raw" target="_blank" rel="noopener noreferrer">原页面 ↗</a>
     </div>
     <h2 class="rtitle" id="rt"></h2>
     <div class="rmeta" id="rm"></div>
+    <div class="imgs" id="ri" hidden></div>
+    <div class="imgtip" id="ri2" hidden></div>
     <div class="body" id="rb"></div>
     <div class="links" id="rl" hidden></div>
   </div>
 
-  <p class="foot">只抓取文本与链接，页面脚本不执行，图片与样式不加载。<br>部分需要登录或靠 JS 渲染的站点可能取不到正文。</p>
+  <p class="foot">只抓取文本与图片，页面脚本不执行。<br>图片经服务器中转（点击可看原图），部分需要登录或靠 JS 渲染的站点可能取不到正文。</p>
 </div>
 
 <script>
@@ -639,10 +648,14 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   var $ = function (id) { return document.getElementById(id); };
   var elQ = $("q"), elHint = $("hint"), elList = $("list"), elReader = $("reader"),
       elT = $("rt"), elM = $("rm"), elB = $("rb"), elL = $("rl"),
+      elI = $("ri"), elI2 = $("ri2"), elIm = $("im"),
       elToken = $("tokenCard"), elTk = $("tk"), elBack = $("back"), elRaw = $("raw");
 
   var KEY = "gw_k";
+  var IMG_KEY = "gw_img";
   var token = localStorage.getItem(KEY) || "";
+  var showImg = localStorage.getItem(IMG_KEY) !== "0";
+  var curImages = [];
   var stack = [];
   var busy = false;
 
@@ -716,6 +729,48 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     });
   }
 
+  function renderImages(list) {
+    curImages = list || [];
+    elI.innerHTML = "";
+    elI2.hidden = true;
+    elI2.textContent = "";
+    elIm.hidden = curImages.length === 0;
+    elIm.textContent = showImg ? "隐藏图片" : "显示图片";
+    if (!curImages.length || !showImg) {
+      elI.hidden = true;
+      return;
+    }
+    var alive = 0;
+    curImages.forEach(function (it) {
+      var f = document.createElement("figure");
+      var img = document.createElement("img");
+      img.loading = "lazy";
+      img.decoding = "async";
+      img.alt = it.a || "";
+      img.src = "/api/img?" + qs({ url: it.s });
+      // 点开仍走代理，避免原图 CDN 在国内打不开
+      img.addEventListener("click", function () { window.open(img.src, "_blank", "noopener"); });
+      img.addEventListener("load", function () { alive++; elI.hidden = false; });
+      img.addEventListener("error", function () {
+        f.remove();
+        if (!elI.querySelector("img")) {
+          elI.hidden = true;
+          elI2.hidden = false;
+          elI2.textContent = "有 " + curImages.length + " 张图片没能取到（原站可能限制外链，或格式不支持）。";
+        }
+      });
+      f.appendChild(img);
+      if (it.a) {
+        var cap = document.createElement("figcaption");
+        cap.textContent = it.a;
+        f.appendChild(cap);
+      }
+      elI.appendChild(f);
+    });
+    // 先显示容器再加载：display:none 里的 img 不会触发 load，会一直空着
+    elI.hidden = false;
+  }
+
   function open(url) {
     if (busy) return;
     busy = true;
@@ -725,6 +780,9 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     elM.textContent = url;
     elB.innerHTML = "";
     elL.hidden = true;
+    elI.innerHTML = "";
+    elI.hidden = true;
+    elI2.hidden = true;
     elRaw.href = url;
     elReader.scrollIntoView({ behavior: "smooth", block: "start" });
     getJSON("/api/read", { url: url }).then(function (res) {
@@ -742,6 +800,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       if (!res.blocks.length) {
         elB.innerHTML = '<p>这个页面没有抽取到可读正文（可能是脚本渲染、需要登录，或内容在图片里）。</p>';
       }
+      renderImages(res.images || []);
       if (res.links && res.links.length) {
         elL.hidden = false;
         elL.innerHTML = "<h4>页面内链接</h4>";
@@ -755,7 +814,9 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       } else {
         elL.hidden = true;
       }
-      say("已读取 " + (res.blocks.length) + " 段正文 · " + res.ms + " ms");
+      say("已读取 " + (res.blocks.length) + " 段正文" +
+          ((res.images && res.images.length) ? " · " + res.images.length + " 张图" : "") +
+          " · " + res.ms + " ms");
     }).catch(function (e) {
       if (e.auth) { elT.textContent = "需要访问口令"; say("需要访问口令，请在页面下方输入", true); return; }
       elT.textContent = "读取失败";
@@ -783,6 +844,12 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     if (q) doSearch(q);
   });
 
+  elIm.addEventListener("click", function () {
+    showImg = !showImg;
+    localStorage.setItem(IMG_KEY, showImg ? "1" : "0");
+    renderImages(curImages);
+  });
+
   elBack.addEventListener("click", function () {
     if (stack.length > 1) {
       stack.pop();
@@ -795,8 +862,11 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     }
   });
 
-  var init = new URLSearchParams(location.search).get("q");
-  if (init) { elQ.value = init; doSearch(init); }
+  var params = new URLSearchParams(location.search);
+  var initRead = params.get("read");
+  var init = params.get("q");
+  if (initRead) { open(initRead); }
+  else if (init) { elQ.value = init; doSearch(init); }
 })();
 </script>
 </body>
@@ -1847,7 +1917,9 @@ static size_t hdrCb(char *p, size_t sz, size_t n, void *ud)
 }
 
 static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeoutMs,
-                            CURL *reuse = nullptr)
+                            CURL *reuse = nullptr,
+                            const std::string &referer = "",
+                            const std::string &accept = "text/html,application/xhtml+xml,*/*;q=0.8")
 {
     FetchResult r;
     bool own = (reuse == nullptr);
@@ -1878,8 +1950,11 @@ static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeo
                      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
                      "(KHTML, like Gecko) Chrome/120.0 Safari/537.36");
     struct curl_slist *hdrs = nullptr;
-    hdrs = curl_slist_append(hdrs, "Accept: text/html,application/xhtml+xml,*/*;q=0.8");
+    hdrs = curl_slist_append(hdrs, ("Accept: " + accept).c_str());
     hdrs = curl_slist_append(hdrs, "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8");
+    // 防盗链：有些站点只认 Referer，这里伪装成从图片自身站点来的
+    if (!referer.empty())
+        hdrs = curl_slist_append(hdrs, ("Referer: " + referer).c_str());
     curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs);
 
     CURLcode rc = curl_easy_perform(h);
@@ -1907,7 +1982,9 @@ static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeo
 }
 
 static FetchResult fetchSafe(const std::string &urlIn, size_t maxBytes, long timeoutMs,
-                            int maxHops, std::string &err)
+                            int maxHops, std::string &err,
+                            const std::string &referer = "",
+                            const std::string &accept = "text/html,application/xhtml+xml,*/*;q=0.8")
 {
     std::string cur = trim(urlIn);
     CURL *h = curl_easy_init();
@@ -1934,7 +2011,7 @@ static FetchResult fetchSafe(const std::string &urlIn, size_t maxBytes, long tim
             err = "目标地址不允许访问（内网或保留地址）";
             return {};
         }
-        FetchResult r = fetchOnce(cur, maxBytes, timeoutMs, h);
+        FetchResult r = fetchOnce(cur, maxBytes, timeoutMs, h, referer, accept);
         if (!r.ok)
         {
             err = r.error.empty() ? "请求失败" : r.error;
@@ -2604,6 +2681,10 @@ struct LinkItem
 {
     std::string title, url;
 };
+struct ImageItem
+{
+    std::string url, alt;
+};
 
 static void dropTagRange(std::string &s, const char *tag)
 {
@@ -2720,9 +2801,92 @@ static void extractDense(const std::string &s, std::vector<Block> &out)
         flush();
 }
 
+// 挑一个最像正文图的地址：懒加载属性优先，其次 src，最后 srcset 的第一个候选
+static std::string bestImgSrc(const std::string &tag, const std::string &baseUrl)
+{
+    for (const char *attr : {"data-src", "data-original", "data-lazy-src", "data-actualsrc",
+                             "data-original-src", "data-url", "src"})
+    {
+        std::string v = trim(attrOf(tag, attr));
+        if (v.empty() || v.rfind("data:", 0) == 0 || v.rfind("blob:", 0) == 0)
+            continue;
+        std::string u = joinUrl(baseUrl, v);
+        if (!u.empty() && u.rfind("http", 0) == 0)
+            return u;
+    }
+    std::string ss = trim(attrOf(tag, "srcset"));
+    if (ss.empty())
+        ss = trim(attrOf(tag, "data-srcset"));
+    if (!ss.empty())
+    {
+        std::string first = trim(ss.substr(0, ss.find(',')));
+        size_t sp = first.find(' ');
+        if (sp != std::string::npos)
+            first = first.substr(0, sp);
+        std::string u = joinUrl(baseUrl, trim(first));
+        if (!u.empty() && u.rfind("http", 0) == 0)
+            return u;
+    }
+    return "";
+}
+
+// 正文图：扫一遍（含 noscript 里的懒加载图），跳过 1x1 埋点和站外广告图
+static void collectImages(const std::string &s, const std::string &baseUrl,
+                          std::vector<ImageItem> &out, size_t maxCount)
+{
+    std::map<std::string, bool> seen;
+    std::string low = toLowerStr(s);
+    size_t p = 0;
+    while ((p = low.find("<img", p)) != std::string::npos && out.size() < maxCount)
+    {
+        size_t gt = s.find('>', p);
+        if (gt == std::string::npos)
+            break;
+        std::string tag = s.substr(p, gt - p + 1);
+
+        std::string w = trim(attrOf(tag, "width"));
+        std::string hh = trim(attrOf(tag, "height"));
+        bool tiny = (w == "1" && hh == "1") || w == "0" || hh == "0";
+
+        std::string src = tiny ? "" : bestImgSrc(tag, baseUrl);
+        // svg 能带脚本，直接不收集
+        std::string lowSrc = toLowerStr(src);
+        size_t qm = lowSrc.find_first_of("?#");
+        if (qm != std::string::npos)
+            lowSrc = lowSrc.substr(0, qm);
+        if (lowSrc.size() > 4 && lowSrc.compare(lowSrc.size() - 4, 4, ".svg") == 0)
+            src.clear();
+        // 站点外框图（logo/图标/二维码/占位）不算正文图
+        static const char *chrome[] = {"logo", "icon", "favicon", "sprite", "avatar", "qrcode",
+                                       "qr_code", "qrcode", "share", "weixin", "weibo",
+                                       "loading", "spacer", "blank", "pixel", "banner",
+                                       "/ad/", "advert", "placeholder", "footer",
+                                       "static/images"};
+        for (const char *k : chrome)
+            if (lowSrc.find(k) != std::string::npos)
+            {
+                src.clear();
+                break;
+            }
+        if (!src.empty() && !seen.count(src))
+        if (!src.empty() && !seen.count(src))
+        {
+            std::string alt = trim(attrOf(tag, "alt"));
+            if (alt.size() > 120)
+                alt = alt.substr(0, 120) + "…";
+            seen[src] = true;
+            ImageItem it;
+            it.url = src;
+            it.alt = alt;
+            out.push_back(it);
+        }
+        p = gt + 1;
+    }
+}
+
 static bool extractReadable(const std::string &rawBody, const std::string &baseUrl,
                             std::string &title, std::vector<Block> &blocks,
-                            std::vector<LinkItem> &links)
+                            std::vector<LinkItem> &links, std::vector<ImageItem> &images)
 {
     std::string s = rawBody;
 
@@ -2740,11 +2904,8 @@ static bool extractReadable(const std::string &rawBody, const std::string &baseU
             s.erase(p, e + 3 - p);
         }
     }
-    for (const char *t : {"script", "style", "noscript", "svg", "iframe", "template",
-                          "form", "nav", "footer", "header", "aside", "button", "select"})
-        dropTagRange(s, t);
 
-    // 标题
+    // 标题（在丢标签之前取，避免整块被裁掉）
     {
         std::string low = toLowerStr(s);
         size_t a = low.find("<title");
@@ -2757,16 +2918,32 @@ static bool extractReadable(const std::string &rawBody, const std::string &baseU
         }
     }
 
-    // 优先正文容器
-    {
-        std::string low = toLowerStr(s);
+    // 优先正文容器：正文和图片各裁一次，互不影响
+    auto subsetArticle = [](std::string &x) {
+        std::string low = toLowerStr(x);
         size_t art = low.find("<article");
         size_t end = std::string::npos;
         if (art != std::string::npos)
             end = low.find("</article>", art);
         if (art != std::string::npos && end != std::string::npos && end - art > 400)
-            s = s.substr(art, end - art + 10);
+            x = x.substr(art, end - art + 10);
+    };
+    subsetArticle(s);
+
+    // 图片：用没丢过标签的副本再裁一次（noscript 里的懒加载地址才是真图）
+    {
+        std::string sImg = rawBody;
+        // 保留 noscript（懒加载地址常在里面），其余噪音标签照样丢
+        for (const char *t : {"script", "style", "svg", "iframe", "template", "form",
+                              "nav", "footer", "header", "aside", "button", "select"})
+            dropTagRange(sImg, t);
+        subsetArticle(sImg);
+        collectImages(sImg, baseUrl, images, 12);
     }
+
+    for (const char *t : {"script", "style", "noscript", "svg", "iframe", "template",
+                          "form", "nav", "footer", "header", "aside", "button", "select"})
+        dropTagRange(s, t);
 
     // 块级元素
     static const char *blockTags[] = {"h1", "h2", "h3", "h4", "p", "li", "blockquote", "pre"};
@@ -2973,7 +3150,8 @@ Request parseRequest(const std::string &raw)
 }
 
 std::string makeResponse(int status, const std::string &body,
-                         const std::string &contentType = "application/json; charset=utf-8")
+                         const std::string &contentType = "application/json; charset=utf-8",
+                         int maxAge = -1)
 {
     std::string statusText;
     switch (status)
@@ -3007,7 +3185,9 @@ std::string makeResponse(int status, const std::string &body,
         << "Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With\r\n"
         << "Access-Control-Max-Age: 86400\r\n"
         // ↑↑↑ CORS 三件套 ↑↑↑
-        << "Cache-Control: no-cache\r\n"
+        << (maxAge >= 0 ? "Cache-Control: public, max-age=" + std::to_string(maxAge) + "\r\n"
+                        : std::string("Cache-Control: no-cache\r\n"))
+        << "X-Content-Type-Options: nosniff\r\n"
         << "Connection: close\r\n"
         << "\r\n"
         << body;
@@ -3146,6 +3326,83 @@ void handleClient(int clientFd)
         return;
     }
 
+    // ---- 图片代理：阅读视图的图走这里，绕过国内直连原站的墙和防盗链 ----
+    if (path == "/api/img")
+    {
+        auto replyImg = [&](int code, const std::string &b, const std::string &ct, int maxAge) {
+            std::string resp = makeResponse(code, b, ct, maxAge);
+            send(clientFd, resp.c_str(), resp.size(), 0);
+            close(clientFd);
+        };
+        auto fail = [&](int code, const std::string &msg) {
+            replyImg(code, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(msg) + "\"}",
+                     "application/json; charset=utf-8", -1);
+        };
+
+        std::string why;
+        if (!gatewayAllowed(req.path, buffer, why))
+        {
+            fail(401, why);
+            return;
+        }
+        std::string src = trim(queryParam(req.path, "url"));
+        if (src.empty() || src.size() > 2048)
+        {
+            fail(400, "缺少 url 参数");
+            return;
+        }
+        // 一页几十张图，不能套用搜索的每 IP 40 次/分钟，只卡并发
+        if (g_inflight.load() >= GW_MAX_INFLIGHT)
+        {
+            fail(503, "服务器正忙，请稍后再试");
+            return;
+        }
+        g_inflight++;
+
+        UrlParts pu;
+        std::string referer;
+        if (parseUrl(src, pu))
+        {
+            referer = pu.scheme + "://" + pu.host + (pu.port.empty() ? "" : ":" + pu.port) + "/";
+        }
+        std::string err;
+        FetchResult r = fetchSafe(src, 5 * 1024 * 1024, 10000, 3, err, referer,
+                                  "image/avif,image/webp,image/png,image/jpeg,*/*;q=0.8");
+        g_inflight--;
+        if (!r.ok)
+        {
+            fail(502, err.empty() ? "图片获取失败" : err);
+            return;
+        }
+        if (r.status != 200)
+        {
+            fail(502, "图片源返回 HTTP " + std::to_string(r.status));
+            return;
+        }
+        std::string ct = toLowerStr(trim(r.ctype));
+        size_t semi = ct.find(';');
+        if (semi != std::string::npos)
+            ct = trim(ct.substr(0, semi));
+        // 只放栅格图；svg 能带脚本，一律不放行
+        static const char *okTypes[] = {"image/jpeg", "image/jpg", "image/png", "image/gif",
+                                        "image/webp", "image/avif", "image/bmp", "image/x-icon",
+                                        "image/vnd.microsoft.icon"};
+        bool okType = false;
+        for (const char *t : okTypes)
+            if (ct == t)
+            {
+                okType = true;
+                break;
+            }
+        if (!okType)
+        {
+            fail(415, "不支持的图片格式：" + (ct.empty() ? std::string("未知") : ct));
+            return;
+        }
+        replyImg(200, r.body, ct, 86400);
+        return;
+    }
+
     // ---- 网页搜索/阅读：接口 ----
     if (path == "/api/search" || path == "/api/read")
     {
@@ -3265,7 +3522,8 @@ void handleClient(int clientFd)
         std::string title;
         std::vector<Block> blocks;
         std::vector<LinkItem> links;
-        bool got = extractReadable(html, r.finalUrl, title, blocks, links);
+        std::vector<ImageItem> images;
+        bool got = extractReadable(html, r.finalUrl, title, blocks, links, images);
         g_inflight--;
 
         std::string b = "{\"ok\":true,";
@@ -3288,6 +3546,14 @@ void handleClient(int clientFd)
                 b += ",";
             b += "{\"t\":\"" + jsonEscape(links[i].title) + "\",\"u\":\"" +
                  jsonEscape(links[i].url) + "\"}";
+        }
+        b += "],\"images\":[";
+        for (size_t i = 0; i < images.size(); i++)
+        {
+            if (i)
+                b += ",";
+            b += "{\"s\":\"" + jsonEscape(images[i].url) + "\",\"a\":\"" +
+                 jsonEscape(images[i].alt) + "\"}";
         }
         b += "]}";
         reply(200, b);

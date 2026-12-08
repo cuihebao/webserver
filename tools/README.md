@@ -40,16 +40,37 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 
 # 网页搜索网关
 
-服务器在境外、你人在境内时，可以用这台服务器代为取回页面正文：浏览器只连这台服务器，真正的境外请求由服务端发出。它**不是代理**——没有 SOCKS/HTTP 隧道，只做「取回网页 → 抽成文本 → 交给你看」，页面脚本不执行、图片样式不加载。
+服务器在境外、你人在境内时，可以用这台服务器代为取回页面正文：浏览器只连这台服务器，真正的境外请求由服务端发出。它**不是代理**——没有 SOCKS/HTTP 隧道，只做「取回网页 → 抽成文本+图片 → 交给你看」，页面脚本不执行、样式不套用。
 
-页面入口：`/search`（双色球页右上角「网页搜索」按钮也能进）。输入关键词 → 结果列表 → 点标题进入页内阅读视图，点文中的链接继续跳。
+页面入口：`/search`（双色球页右上角「网页搜索」按钮也能进）。输入关键词 → 结果列表 → 点标题进入页内阅读视图，点文中的链接继续跳。也可以直接用 `/search?read=https://…` 打开某篇的阅读视图。
 
 ## 接口
 
 | 接口 | 说明 |
 | --- | --- |
 | `GET /api/search?q=关键词` | 返回 `{ok, source, q, ms, items:[{title,url,snippet,host}]}` |
-| `GET /api/read?url=https://…` | 返回 `{ok, url, host, title, ms, blocks:[{t,n}], links:[{t,u}]}`，`t` 为 `h`/`p`/`li`/`q`，正文最多 160 段 |
+| `GET /api/read?url=https://…` | 返回 `{ok, url, host, title, ms, blocks:[{t,n}], links:[{t,u}], images:[{s,a}]}`，`t` 为 `h`/`p`/`li`/`q`，正文最多 160 段；`images` 是正文图，`s` 为绝对地址、`a` 为 alt |
+| `GET /api/img?url=https://…` | 图片代理，直接返回图片字节（`Content-Type` 为真实格式），失败返回 JSON 错误 |
+
+## 图片
+
+阅读视图的图不由你的浏览器去抓原站，而是走服务器中转：`<img src="/api/img?url=…">`，服务端按同一套 SSRF 规则取回再转发。所以原图 CDN 在国内能不能打开无所谓，能打开这台服务器就够了（点图片会新开页看大图，走的是同一条代理地址）。
+
+抽图的规则：
+
+- 在每个 `<img>` 上按 `data-src` → `data-original` → `data-lazy-src` → `src` → `srcset 第一项` 的顺序挑最可能是真图的那个（懒加载站点的 `src` 常常是占位图）。
+- 优先在 `<article>` 里取；没有 `<article>` 就取全页，但会先丢掉 `nav/header/footer/aside/form` 这些容器。
+- 图片副本在丢标签**之前**单独裁一次，所以 `<noscript>` 里的懒加载地址也能拿到（很多站点真图藏在那儿）。
+- 跳过：`data:`/`blob:` 内联图、`width=1`/`height=1` 的埋点、`.svg`（能带脚本）、URL 里带 `logo/icon/favicon/sprite/avatar/qrcode/qr_code/share/weixin/weibo/loading/spacer/blank/pixel/banner/advert/placeholder/footer/static/images` 的站点外框图。
+- 一页最多 12 张，按文档顺序，去重。顺序信息只有"哪些图"，没有"第几段后面"，所以统一排成一格一格的图墙放在标题下方；阅读栏右上角的「隐藏图片」可以随时收起（选择记在 localStorage）。
+
+图片代理的约束：
+
+- 只放行栅格格式：`image/jpeg`、`image/png`、`image/gif`、`image/webp`、`image/avif`、`image/bmp`、`image/x-icon`。其余（尤其 `image/svg+xml`）返回 415，因为 svg 能带脚本。
+- 单张上限 5 MB、10 秒超时、最多跟 3 跳重定向，每一跳都重新做内网校验。
+- 带上 `Referer`（取图片自己站点的 origin）绕防盗链，UA 与正文抓取一致。
+- 回 `Cache-Control: public, max-age=86400`，同一张图一天内不重复回源；带 `X-Content-Type-Options: nosniff`。
+- **不套用**每 IP 每分钟 40 次的搜索限流（一个页面就有 10 来张图，会直接撞死），只受并发 12 的上限约束；口令校验照旧，前端会把 `k=` 拼进图片 URL（`<img>` 带不了自定义头）。
 
 ## 环境变量
 
@@ -99,6 +120,6 @@ Google 官方的免费方案（Programmable Search / Custom Search JSON API）�
 ## 已知限制
 
 - 需要登录、或靠 JS 渲染才有内容的站点，只能拿到空壳（会提示「没有抽取到可读正文」）。
-- 图片、样式、脚本都不加载，纯文字阅读用。
+- 图片能取，但只是"原站在 HTML 里写了这个 `<img>`"的图。靠 JS 后插进去的图、`background-image`、`<canvas>` 里的图都拿不到；原站若按防盗链严格校验 `Referer` 与 `Cookie`，仍可能 403，此时前端会把取不到图的格子撤掉，并提示"有 N 张图片没能取到"。
 - 有些站点对机房 IP 会返回验证码页，此时结果可能是空的。DuckDuckGo、Bing、Google 互为备份，在 Railway 上哪条通就用哪条；也可用 `SEARCH_SOURCES` 调整顺序。
 - Google 的 HTML 版式改过多次，解析器同时兼容「基本版」（`<h3><a href="/url?q=…">`）和「新版」（`<a href="/url?q=…"><h3>…`），并会剥掉 `/url?q=` 跳转包装；如果哪天 Google 又换结构，表现是「没有解析到结果」，此时改用 `serper` 最省事。
