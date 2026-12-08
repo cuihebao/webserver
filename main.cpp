@@ -1739,7 +1739,9 @@ static bool hostAllowed(const std::string &host)
     if (h.empty())
         return false;
     // 仅本地自测用：放开内网/回环限制（线上不要设置）
-    if (std::getenv("GW_ALLOW_PRIVATE"))
+    // 只有值为非空才放开（空字符串等于没设）
+    const char *allowPrivate = std::getenv("GW_ALLOW_PRIVATE");
+    if (allowPrivate && *allowPrivate)
         return true;
     if (h == "localhost" || h == "localhost.localdomain" || h == "metadata.google.internal")
         return false;
@@ -2152,66 +2154,444 @@ static void parseBing(const std::string &h, std::vector<SearchItem> &out)
     }
 }
 
+// Google 把外链包成 /url?q=<enc>&sa=U...，这里剥出真实地址
+static std::string googleRealUrl(const std::string &href)
+{
+    std::string h = href;
+    if (h.rfind("//", 0) == 0)
+        h = "https:" + h;
+    if (h.find("/url?") != std::string::npos)
+    {
+        size_t p = h.find("q=");
+        if (p != std::string::npos)
+        {
+            size_t s = p + 2;
+            size_t e = h.find('&', s);
+            if (e == std::string::npos)
+                e = h.size();
+            std::string q = urlDecode(h.substr(s, e - s));
+            if (q.rfind("http", 0) == 0)
+                return q;
+        }
+    }
+    return h;
+}
+
+static void parseGoogle(const std::string &h, std::vector<SearchItem> &out)
+{
+    size_t p = 0;
+    while ((p = h.find("<h3", p)) != std::string::npos && out.size() < 30)
+    {
+        size_t h3gt = h.find('>', p);
+        size_t h3end = (h3gt == std::string::npos) ? std::string::npos : h.find("</h3>", h3gt);
+        if (h3gt == std::string::npos || h3end == std::string::npos)
+            break;
+
+        std::string title = stripTags(h.substr(h3gt + 1, h3end - h3gt - 1));
+
+        // 链接：基本版在 <h3> 里（<h3><a href="/url?...">），新版是 <a> 包住 <h3>
+        size_t link = std::string::npos;
+        size_t inH3 = h.find("/url?", h3gt);
+        if (inH3 != std::string::npos && inH3 < h3end)
+            link = inH3;
+        else
+        {
+            size_t from = (p > 300) ? p - 300 : 0;
+            size_t back = h.find("/url?", from);
+            if (back != std::string::npos && back < h3gt)
+            {
+                // 往回找到的 <a> 必须到 <h3> 之后才闭合，否则是上一条结果的链接
+                size_t aOpen = h.rfind("<a", back);
+                size_t aClose = (aOpen == std::string::npos) ? std::string::npos : h.find("</a>", aOpen);
+                if (aOpen != std::string::npos && (aClose == std::string::npos || aClose > p))
+                    link = back;
+            }
+        }
+        p = h3end + 5;
+        if (link == std::string::npos || title.empty())
+            continue;
+
+        std::string href;
+        size_t a = h.rfind("<a", link);
+        if (a != std::string::npos && link - a < 400)
+        {
+            size_t agt = h.find('>', a);
+            if (agt != std::string::npos)
+                href = attrOf(h.substr(a, agt - a + 1), "href");
+        }
+        if (href.empty())
+            continue;
+
+        std::string url = googleRealUrl(href);
+        std::string host = hostOf(url);
+        if (url.rfind("http", 0) != 0 || host.empty())
+            continue;
+        // 站内跳转、缓存、图片代理都不算结果
+        if (host.find("google") != std::string::npos || host.find("gstatic") != std::string::npos ||
+            host.find("googleusercontent") != std::string::npos)
+            continue;
+
+        // 摘要：优先带 VwiC3b / class="st" 的块，否则退回 h3 之后的一段纯文本
+        // 窗口截到下一个 <h3 为止，避免把后面几条结果的文字吞进来
+        size_t winEnd = h.size();
+        size_t nextH3 = h.find("<h3", h3end);
+        if (nextH3 != std::string::npos && nextH3 - h3end < 2400)
+            winEnd = nextH3;
+        std::string rest = h.substr(h3end, std::min<size_t>(2400, winEnd - h3end));
+        {
+            size_t ct = rest.find("<cite");
+            if (ct != std::string::npos)
+            {
+                size_t ce = rest.find("</cite>", ct);
+                if (ce != std::string::npos)
+                    rest.erase(ct, ce - ct + 7);
+            }
+        }
+        std::string snippet;
+        for (const char *mark : {"VwiC3b", "class=\"st\"", "class=\"s\""})
+        {
+            size_t m = rest.find(mark);
+            if (m == std::string::npos)
+                continue;
+            size_t gt = rest.find('>', m);
+            if (gt == std::string::npos)
+                continue;
+            std::string t = stripTags(rest.substr(gt + 1, 900));
+            if (t.size() >= 20)
+            {
+                snippet = (t.size() > 320) ? t.substr(0, 320) : t;
+                break;
+            }
+        }
+        if (snippet.size() < 20)
+        {
+            std::string t = stripTags(rest.substr(0, 600));
+            if (t.size() >= 20)
+                snippet = (t.size() > 320) ? t.substr(0, 320) : t;
+        }
+
+        SearchItem it;
+        it.title = title;
+        it.url = url;
+        it.snippet = snippet;
+        it.host = host;
+        out.push_back(it);
+    }
+}
+
+// Serper.dev / SerpAPI 这类 Google 结果代理返回的是 JSON
+static std::string jsonStrField(const std::string &obj, const char *key)
+{
+    // 兼容 "key":"v" 与 "key": "v" 两种写法
+    std::string k = std::string("\"") + key + "\"";
+    size_t p = obj.find(k);
+    if (p == std::string::npos)
+        return "";
+    size_t v = p + k.size();
+    while (v < obj.size() && std::isspace((unsigned char)obj[v]))
+        v++;
+    if (v >= obj.size() || obj[v] != ':')
+        return "";
+    v++;
+    while (v < obj.size() && std::isspace((unsigned char)obj[v]))
+        v++;
+    if (v >= obj.size() || obj[v] != '"')
+        return "";
+    v++;
+    std::string o;
+    for (size_t i = v; i < obj.size(); i++)
+    {
+        char c = obj[i];
+        if (c == '"')
+            break;
+        if (c == '\\' && i + 1 < obj.size())
+        {
+            char n = obj[++i];
+            if (n == 'n') o += '\n';
+            else if (n == 't') o += '\t';
+            else if (n == 'r') o += '\r';
+            else if (n == 'b') o += '\b';
+            else if (n == 'f') o += '\f';
+            else if (n == 'u' && i + 4 < obj.size())
+            {
+                int cp = 0;
+                bool ok = true;
+                for (int d = 1; d <= 4; d++)
+                {
+                    char hc = obj[i + d];
+                    int v;
+                    if (hc >= '0' && hc <= '9') v = hc - '0';
+                    else if (hc >= 'a' && hc <= 'f') v = hc - 'a' + 10;
+                    else if (hc >= 'A' && hc <= 'F') v = hc - 'A' + 10;
+                    else { ok = false; break; }
+                    cp = cp * 16 + v;
+                }
+                i += 4;
+                if (ok && cp > 0 && cp < 0x110000)
+                {
+                    if (cp < 0x80) o += (char)cp;
+                    else if (cp < 0x800)
+                    {
+                        o += (char)(0xC0 | (cp >> 6));
+                        o += (char)(0x80 | (cp & 0x3F));
+                    }
+                    else
+                    {
+                        o += (char)(0xE0 | (cp >> 12));
+                        o += (char)(0x80 | ((cp >> 6) & 0x3F));
+                        o += (char)(0x80 | (cp & 0x3F));
+                    }
+                }
+            }
+            else
+                o += n;
+            continue;
+        }
+        o += c;
+    }
+    return o;
+}
+
+static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
+{
+    size_t arr = body.find("\"organic\"");
+    if (arr == std::string::npos)
+        return;
+    size_t i = arr;
+    while (i < body.size() && out.size() < 20)
+    {
+        size_t ob = body.find('{', i);
+        if (ob == std::string::npos)
+            break;
+        int depth = 0;
+        bool inStr = false;
+        size_t j = ob;
+        for (; j < body.size(); j++)
+        {
+            char c = body[j];
+            if (inStr)
+            {
+                if (c == '\\') { j++; continue; }
+                if (c == '"') inStr = false;
+                continue;
+            }
+            if (c == '"') { inStr = true; continue; }
+            if (c == '{') depth++;
+            else if (c == '}')
+            {
+                depth--;
+                if (depth == 0) { j++; break; }
+            }
+        }
+        std::string obj = body.substr(ob, j - ob);
+        std::string title = jsonStrField(obj, "title");
+        std::string link = jsonStrField(obj, "link");
+        if (!title.empty() && link.rfind("http", 0) == 0)
+        {
+            SearchItem it;
+            it.title = title;
+            it.url = link;
+            it.snippet = jsonStrField(obj, "snippet");
+            it.host = hostOf(link);
+            out.push_back(it);
+        }
+        i = j;
+    }
+}
+
+// POST JSON（给 Serper 这类只收 POST 的接口用）
+static FetchResult fetchPostJson(const std::string &url, const std::string &payload,
+                                 const std::string &apiKey, size_t maxBytes, long timeoutMs)
+{
+    FetchResult r;
+    UrlParts u;
+    if (!parseUrl(url, u))
+    {
+        r.error = "链接格式不合法";
+        return r;
+    }
+    if (!hostAllowed(u.host))
+    {
+        r.error = "目标地址不允许访问（内网或保留地址）";
+        return r;
+    }
+    CURL *h = curl_easy_init();
+    if (!h)
+    {
+        r.error = "初始化请求失败";
+        return r;
+    }
+    CapBuf buf;
+    buf.max = maxBytes;
+    HdrCtx hc;
+    struct curl_slist *hdrs = nullptr;
+    hdrs = curl_slist_append(hdrs, "Content-Type: application/json");
+    hdrs = curl_slist_append(hdrs, "Accept: application/json");
+    if (!apiKey.empty())
+        hdrs = curl_slist_append(hdrs, (std::string("X-API-KEY: ") + apiKey).c_str());
+
+    curl_easy_setopt(h, CURLOPT_URL, url.c_str());
+    curl_easy_setopt(h, CURLOPT_POST, 1L);
+    curl_easy_setopt(h, CURLOPT_POSTFIELDS, payload.c_str());
+    curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, (long)payload.size());
+    curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, capWrite);
+    curl_easy_setopt(h, CURLOPT_WRITEDATA, &buf);
+    curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, hdrCb);
+    curl_easy_setopt(h, CURLOPT_HEADERDATA, &hc);
+    curl_easy_setopt(h, CURLOPT_TIMEOUT_MS, timeoutMs);
+    curl_easy_setopt(h, CURLOPT_CONNECTTIMEOUT_MS, 4000L);
+    curl_easy_setopt(h, CURLOPT_FOLLOWLOCATION, 0L);
+    curl_easy_setopt(h, CURLOPT_NOSIGNAL, 1L);
+    curl_easy_setopt(h, CURLOPT_HTTPHEADER, hdrs);
+
+    CURLcode rc = curl_easy_perform(h);
+    curl_easy_getinfo(h, CURLINFO_RESPONSE_CODE, &r.status);
+    curl_slist_free_all(hdrs);
+    curl_easy_cleanup(h);
+
+    r.ctype = hc.ctype;
+    r.location = hc.location;
+    r.body = std::move(buf.s);
+    if (buf.over)
+    {
+        r.error = "响应超过大小上限";
+        return r;
+    }
+    if (rc != CURLE_OK)
+    {
+        r.error = std::string("请求失败：") + curl_easy_strerror(rc);
+        return r;
+    }
+    r.ok = true;
+    return r;
+}
+
 static const char *envOr(const char *key, const char *def)
 {
     const char *v = std::getenv(key);
     return (v && *v) ? v : def;
 }
 
-// 依次尝试搜索源，返回实际使用的源名称
+// 依次尝试搜索源（顺序由 SEARCH_SOURCES 决定），返回实际使用的源名称
 static std::string doSearch(const std::string &q, std::vector<SearchItem> &out, std::string &err)
 {
     std::string ddgBase = envOr("SEARCH_DDG", "https://html.duckduckgo.com/html/?q=");
     std::string bingBase = envOr("SEARCH_BING", "https://www.bing.com/search?q=");
+    std::string googleBase = envOr("SEARCH_GOOGLE", "https://www.google.com/search?q=");
     std::string srcs = envOr("SEARCH_SOURCES", "ddg,bing");
     std::string eq = urlEncode(q);
+    std::string serperKey = envOr("SERPER_KEY", "");
 
+    enum Kind { K_DDG, K_BING, K_GOOGLE, K_SERPER };
     struct Src
     {
         std::string name, url;
-        bool ddg;
+        Kind kind;
     };
     std::vector<Src> list;
-    if (srcs.find("ddg") != std::string::npos)
-        list.push_back({"DuckDuckGo", ddgBase + eq, true});
-    if (srcs.find("bing") != std::string::npos)
-        list.push_back({"Bing", bingBase + eq + "&count=20", false});
 
-    std::string lastErr;
+    // SEARCH_SOURCES 里的先后顺序就是尝试顺序，例如 google,ddg,bing
+    std::stringstream ss(srcs);
+    std::string one;
+    while (std::getline(ss, one, ','))
+    {
+        one = toLowerStr(trim(one));
+        if (one == "ddg" || one == "duckduckgo")
+            list.push_back({"DuckDuckGo", ddgBase + eq, K_DDG});
+        else if (one == "bing")
+            list.push_back({"Bing", bingBase + eq + "&count=20", K_BING});
+        else if (one == "google")
+            list.push_back({"Google", googleBase + eq + "&num=10&hl=zh-CN", K_GOOGLE});
+        else if (one == "serper" && !serperKey.empty())
+            list.push_back({"Google (Serper)", envOr("SERPER_URL", "https://google.serper.dev/search"), K_SERPER});
+    }
+    if (list.empty())
+        list.push_back({"Bing", bingBase + eq + "&count=20", K_BING});
+
+    std::vector<std::string> errs;
+    auto fail = [&errs](const std::string &m) { errs.push_back(m); };
     for (auto &s : list)
     {
+        // Serper 这类代理接口走 POST + JSON
+        if (s.kind == K_SERPER)
+        {
+            std::string payload = "{\"q\":\"" + jsonEscape(q) + "\",\"num\":10,\"hl\":\"zh-cn\"}";
+            FetchResult r = fetchPostJson(s.url, payload, serperKey, 1024 * 1024, 15000);
+            if (!r.ok)
+            {
+                fail(s.name + "：" + r.error);
+                continue;
+            }
+            if (r.status != 200)
+            {
+                fail(s.name + "：HTTP " + std::to_string(r.status));
+                continue;
+            }
+            std::vector<SearchItem> got;
+            parseSerper(r.body, got);
+            if (!got.empty())
+            {
+                out = got;
+                return s.name;
+            }
+            fail(s.name + "：没有解析到结果");
+            continue;
+        }
+
         std::string e2;
         FetchResult r = fetchSafe(s.url, 3 * 1024 * 1024, 12000, 3, e2);
         if (!r.ok)
         {
-            lastErr = s.name + "：" + e2;
+            fail(s.name + "：" + e2);
             continue;
         }
         if (r.status != 200)
         {
-            lastErr = s.name + "：HTTP " + std::to_string(r.status);
+            fail(s.name + "：HTTP " + std::to_string(r.status));
             continue;
+        }
+        if (s.kind == K_GOOGLE)
+        {
+            std::string low = toLowerStr(r.body.substr(0, 200000));
+            if (low.find("consent.google") != std::string::npos)
+            {
+                fail("Google：返回了 Cookie 同意页（欧盟出口常见）");
+                continue;
+            }
+            if (low.find("unusual traffic") != std::string::npos ||
+                low.find("/sorry/") != std::string::npos)
+            {
+                fail("Google：触发人机验证，这个 IP 被风控了");
+                continue;
+            }
         }
         // 被风控时常见几百字节甚至 1 字节的“空响应”，换个源再试
         if (r.body.size() < 512)
         {
-            lastErr = s.name + "：响应过于精简，可能被拦截";
+            fail(s.name + "：响应过于精简，可能被拦截");
             continue;
         }
         std::string body = toUtf8(r.body, charsetOf(r));
+
         std::vector<SearchItem> got;
-        if (s.ddg)
+        if (s.kind == K_DDG)
             parseDdg(body, got);
-        else
+        else if (s.kind == K_BING)
             parseBing(body, got);
+        else
+            parseGoogle(body, got);
         if (!got.empty())
         {
             out = got;
             return s.name;
         }
-        lastErr = s.name + "：没有解析到结果";
+        fail(s.name + "：没有解析到结果");
     }
-    err = lastErr.empty() ? "搜索源均不可用" : lastErr;
+    // 把每个源的失败原因都拼出来，便于判断是哪一步被拦
+    std::string all;
+    for (auto &x : errs)
+        all += (all.empty() ? "" : "；") + x;
+    err = all.empty() ? "搜索源均不可用" : all;
     return "";
 }
 

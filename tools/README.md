@@ -54,10 +54,39 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 ## 环境变量
 
 - `SEARCH_TOKEN`：访问口令。设置后 `/api/search`、`/api/read` 必须带 `?k=口令` 或请求头 `X-Token`，否则 401。**建议线上一定设置**，否则谁拿到地址都能用你的服务器刷。
-- `SEARCH_SOURCES`：源的尝试顺序，默认 `ddg,bing`。可写 `bing` 或 `ddg` 只用一个。
+- `SEARCH_SOURCES`：源的尝试顺序，默认 `ddg,bing`。按逗号分隔，写在前面的先试，例如 `google,ddg,bing`。可选值：`google`、`ddg`、`bing`、`serper`。
+- `SEARCH_GOOGLE`：Google 结果页地址，默认 `https://www.google.com/search?q=`。
 - `SEARCH_DDG`：DuckDuckGo 结果页地址，默认 `https://html.duckduckgo.com/html/?q=`。
 - `SEARCH_BING`：Bing 结果页地址，默认 `https://www.bing.com/search?q=`。
-- `GW_ALLOW_PRIVATE=1`：仅本地自测用，放开内网/回环地址限制。**线上不要设**，设了就等于把 SSRF 防护关掉。
+- `SERPER_KEY`：填了才会启用 `serper` 源（Google 结果的商业代理，见下文）。
+- `SERPER_URL`：serper 接口地址，默认 `https://google.serper.dev/search`。
+- `GW_ALLOW_PRIVATE=1`：仅本地自测用，放开内网/回环地址限制。**线上不要设**，`GW_ALLOW_PRIVATE=`（空值）不算开启。
+
+## 换成 Google
+
+改一个环境变量就行，不用改代码：
+
+```bash
+SEARCH_SOURCES=google,ddg,bing
+```
+
+`google` 排在第一位，先用 Google；Google 拿到验证页或空响应时自动退到 DDG、Bing，页面顶部会显示实际用的是哪个源（`来自 Google · 10 条结果`）。只想用 Google 就写 `SEARCH_SOURCES=google`，失败时直接把两个源的失败原因都返回。
+
+Google 这条路有两件事要提前知道：
+
+1. **服务器必须能连 Google**。Railway 的美区/新加坡节点一般可以；如果落在欧盟 IP，Google 会先回 Cookie 同意页（代码会识别成「返回了 Cookie 同意页」，并自动退到下一个源）。
+2. **Google 对机房 IP 风控很凶**，被拦时返回的是 `sorry` 页或几百字节的空响应，代码识别后同样会退到下一个源。这不是配置错，换 IP 或换源才能解决。
+
+想要稳定拿到 Google 结果，用 `serper`（google.serper.dev，有免费额度，按次计费）：
+
+```bash
+SEARCH_SOURCES=serper,ddg,bing
+SERPER_KEY=你的key
+```
+
+它是 JSON 接口，比抓网页稳，返回结构直接映射到同一套 `items`，前端不用改。
+
+Google 官方的免费方案（Programmable Search / Custom Search JSON API）不推荐：JSON API 已不再对新用户开放，且 2027-01-01 停服；CSE 的网页组件是在浏览器里直接连 `cse.google.com`，你国内访问不到，等于没用。
 
 ## 安全约束（已实现）
 
@@ -71,4 +100,5 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 
 - 需要登录、或靠 JS 渲染才有内容的站点，只能拿到空壳（会提示「没有抽取到可读正文」）。
 - 图片、样式、脚本都不加载，纯文字阅读用。
-- 有些站点对机房 IP 会返回验证码页，此时结果可能是空的。DuckDuckGo 与 Bing 互为备份，在 Railway 上哪条通就用哪条；也可用 `SEARCH_SOURCES` 调整顺序。
+- 有些站点对机房 IP 会返回验证码页，此时结果可能是空的。DuckDuckGo、Bing、Google 互为备份，在 Railway 上哪条通就用哪条；也可用 `SEARCH_SOURCES` 调整顺序。
+- Google 的 HTML 版式改过多次，解析器同时兼容「基本版」（`<h3><a href="/url?q=…">`）和「新版」（`<a href="/url?q=…"><h3>…`），并会剥掉 `/url?q=` 跳转包装；如果哪天 Google 又换结构，表现是「没有解析到结果」，此时改用 `serper` 最省事。
