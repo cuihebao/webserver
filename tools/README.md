@@ -48,7 +48,7 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 
 | 接口 | 说明 |
 | --- | --- |
-| `GET /api/search?q=关键词` | 返回 `{ok, source, q, ms, items:[{title,url,snippet,host}]}` |
+| `GET /api/search?q=关键词` | 返回 `{ok, source, q, ms, cached, tried:[{name,ok,note}], items:[{title,url,snippet,host}]}`。`tried` 是这次依次尝试的各个源（含因冷却被跳过的），`cached` 表示命中缓存；失败时 502 也会带 `tried` |
 | `GET /api/read?url=https://…` | 返回 `{ok, url, host, title, ms, blocks:[{t,n}], links:[{t,u}], images:[{s,a}]}`，`t` 为 `h`/`p`/`li`/`q`，正文最多 160 段；`images` 是正文图，`s` 为绝对地址、`a` 为 alt |
 | `GET /api/img?url=https://…` | 图片代理，直接返回图片字节（`Content-Type` 为真实格式），失败返回 JSON 错误 |
 
@@ -75,39 +75,69 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 ## 环境变量
 
 - `SEARCH_TOKEN`：访问口令。设置后 `/api/search`、`/api/read` 必须带 `?k=口令` 或请求头 `X-Token`，否则 401。**建议线上一定设置**，否则谁拿到地址都能用你的服务器刷。
-- `SEARCH_SOURCES`：源的尝试顺序，默认 `ddg,bing`。按逗号分隔，写在前面的先试，例如 `google,ddg,bing`。可选值：`google`、`ddg`、`bing`、`serper`。
+- `SEARCH_SOURCES`：源的尝试顺序，默认 `serper,brave,ddg,bing`。按逗号分隔，写在前面的先试。可选值：`serper`、`brave`、`ddg`、`bing`、`google`。`serper`/`brave` 没填 key 会被自动略过，所以**不配 key 时实际顺序就是 `ddg,bing`**，和以前一致。
+- `SEARCH_HL` / `SEARCH_GL`：结果语言和地区，默认 `en` / `us`（要的是境外引擎的结果）。会同时作用到 Bing（`setmkt`/`cc`，英文时加 `ensearch=1`）、DDG（`kl`）、Google、Serper、Brave 以及请求头 `Accept-Language`。想要别的区域例如 `SEARCH_HL=ja SEARCH_GL=jp`；想要中文界面的境外结果用 `SEARCH_HL=zh-CN`。
+- `SEARCH_COOLDOWN`：源被拦（验证码、JS 墙、403/429、页面改版）后的冷却秒数，默认 `600`；超时、5xx 这类临时问题最多冷却 30 秒。`0` 表示关闭冷却。
+- `SEARCH_CACHE_TTL`：同一关键词的结果缓存秒数，默认 `300`，最多 256 条；`0` 表示关闭缓存。
 - `SEARCH_GOOGLE`：Google 结果页地址，默认 `https://www.google.com/search?q=`。
 - `SEARCH_DDG`：DuckDuckGo 结果页地址，默认 `https://html.duckduckgo.com/html/?q=`。
 - `SEARCH_BING`：Bing 结果页地址，默认 `https://www.bing.com/search?q=`。
 - `SERPER_KEY`：填了才会启用 `serper` 源（Google 结果的商业代理，见下文）。
+- `BRAVE_KEY`（也认 `BRAVE_API_KEY`）：填了才会启用 `brave` 源（Brave 自己的索引，不是 Google，见下文）。
+- `BRAVE_URL`：Brave 接口地址，默认 `https://api.search.brave.com/res/v1/web/search`。
 - `SERPER_URL`：serper 接口地址，默认 `https://google.serper.dev/search`。
 - `GW_ALLOW_PRIVATE=1`：仅本地自测用，放开内网/回环地址限制。**线上不要设**，`GW_ALLOW_PRIVATE=`（空值）不算开启。
 
-## 换成 Google
+## 想要境外引擎的结果：怎么选
 
-改一个环境变量就行，不用改代码：
+先说结论（2026-12 查证）：**Google 直连抓网页已经走不通**。Google 自 2025-01 起要求 JavaScript，纯 HTTP 请求（curl/libcurl）拿到的是一个带 `meta refresh` 的壳页，里面 0 条结果，换 IP 也没用；靠伪造 UA 的方案（如 Whoogle）也已在 2026-07 归档停用。代码里保留了 `google` 源，是给「`SEARCH_GOOGLE` 指向一个带渲染的服务」这种自建方案用的；直连时它会明确报「要求 JavaScript」并进入冷却，不会每次都去撞。
 
-```bash
-SEARCH_SOURCES=google,ddg,bing
-```
+| 方案 | 结果来自 | 稳定性 | 成本 | 配置 |
+| --- | --- | --- | --- | --- |
+| `serper` | Google | 高（JSON 接口） | 注册送 2500 次（一次性、免信用卡），之后约 $1/千次，$50 起充 | `SERPER_KEY=…` |
+| `brave` | Brave 自己的索引 | 高（官方 API） | 每月 $5 额度（约 1000 次），要绑信用卡，之后 $5/千次 | `BRAVE_KEY=…` |
+| `bing` | Bing | 中：机房 IP 偶尔被拦，版式会变 | 免费 | 默认可用 |
+| `ddg` | DuckDuckGo（背后是 Bing 等） | 中：机房 IP 常被要求验证 | 免费 | 默认可用 |
 
-`google` 排在第一位，先用 Google；Google 拿到验证页或空响应时自动退到 DDG、Bing，页面顶部会显示实际用的是哪个源（`来自 Google · 10 条结果`）。只想用 Google 就写 `SEARCH_SOURCES=google`，失败时直接把两个源的失败原因都返回。
+价格和额度会变，以各家官网为准。微软的 Bing Search API 已在 2025-08 停用，所以 Bing 只能走网页抓取这一条路。
 
-Google 这条路有两件事要提前知道：
-
-1. **服务器必须能连 Google**。Railway 的美区/新加坡节点一般可以；如果落在欧盟 IP，Google 会先回 Cookie 同意页（代码会识别成「返回了 Cookie 同意页」，并自动退到下一个源）。
-2. **Google 对机房 IP 风控很凶**，被拦时返回的是 `sorry` 页或几百字节的空响应，代码识别后同样会退到下一个源。这不是配置错，换 IP 或换源才能解决。
-
-想要稳定拿到 Google 结果，用 `serper`（google.serper.dev，有免费额度，按次计费）：
+**要 Google 的结果**：用 `serper`。
 
 ```bash
-SEARCH_SOURCES=serper,ddg,bing
+SEARCH_SOURCES=serper,bing,ddg
 SERPER_KEY=你的key
 ```
 
-它是 JSON 接口，比抓网页稳，返回结构直接映射到同一套 `items`，前端不用改。
+key 无效、额度用完（HTTP 401/402/403/429）会记为被拦，冷却后自动降级到 Bing、DDG，页面顶部会提示「Google (Serper) 暂不可用，已降级」。
 
-Google 官方的免费方案（Programmable Search / Custom Search JSON API）不推荐：JSON API 已不再对新用户开放，且 2027-01-01 停服；CSE 的网页组件是在浏览器里直接连 `cse.google.com`，你国内访问不到，等于没用。
+**不想花钱**：不用配任何东西，默认就是 `ddg,bing`。国内用户最该注意的是确认服务器出口在境外——Bing 如果把请求重定向到 `cn.bing.com`，代码会识别成失败并降级，而不是把国内版结果当成境外结果返回。
+
+**服务器必须能连目标站**。Railway 的美区/新加坡节点一般可以；落在欧盟 IP 时 Google/Bing 可能先回 Cookie 同意页。
+
+Google 官方的 Programmable Search / Custom Search JSON API 不推荐：JSON API 已不再对新用户开放，且 2027-01-01 停服；CSE 的网页组件是在浏览器里直接连 `cse.google.com`，国内访问不到，等于没用。SearXNG 这类自建聚合器的 Google 引擎也经常被 Google 暂停，不比自己抓更稳。
+
+## 降级、冷却与缓存
+
+每次搜索按 `SEARCH_SOURCES` 的顺序试，哪个源成功就用哪个，失败原因会如实记录：
+
+- **被拦**（验证码页、JS 墙、Cookie 同意页、HTTP 403/429、几百字节的空响应、页面改版解析不出）：这个源冷却 `SEARCH_COOLDOWN` 秒，期间直接跳过，不再每个请求都先撞一遍再降级。
+- **临时故障**（超时、连接失败、5xx）：最多冷却 30 秒。
+- **页面正常但这个词真没结果**：不算故障，不冷却，也不会报 502，而是返回 0 条结果；后面的源会继续试，有结果就用后面的。
+- **所有源都在冷却**：没有可降级的对象，会全部放行再试一遍，避免冷却期内被锁死。
+- 判断「被拦」的特征词只在解析不出结果之后才检查，所以搜索结果摘要里恰好出现 "unusual traffic" 之类的词不会被误判。
+- 结果会去掉广告跳转（DDG 的 `y.js`、Bing 的 `aclick`）并按地址去重，最多 20 条。
+- 同一关键词 `SEARCH_CACHE_TTL` 秒内直接用缓存，不重复打上游（只缓存成功且非空的结果）。
+
+## 本地测试（不用外网）
+
+`tools/mock/mock_upstream.py` 模拟各个上游：Google 的 JS 壳页、Bing 的正常页/验证码页/无结果页、DDG（含广告）、Serper 和 Brave 的 JSON。`run_case.sh` 一次起上游和服务、发请求、打印上游被访问次数和最近一次收到的请求参数：
+
+```bash
+g++ -O2 -std=c++17 -pthread main.cpp -o server -lcurl
+tools/mock/run_case.sh ./server "SEARCH_SOURCES=google,bing" "/api/search?q=python" "/api/search?q=java"
+```
+
+用它验证了：Google 壳页→降级到 Bing、冷却期内第二次不再请求 Google、重复关键词命中缓存、Bing 请求带上 `setmkt=en-US&cc=US&ensearch=1`、Bing 验证码页→降级 DDG、真无结果不冷却、DDG 广告被过滤、Serper key 错误→降级 Brave、落到 `cn.bing.com` 被识别。**这些都是对模拟上游的测试**，真实站点的页面版式和风控策略没法在这里验证，上线后以页面顶部「来自 X」和 `tried` 字段为准。
 
 ## 安全约束（已实现）
 
@@ -121,5 +151,6 @@ Google 官方的免费方案（Programmable Search / Custom Search JSON API）�
 
 - 需要登录、或靠 JS 渲染才有内容的站点，只能拿到空壳（会提示「没有抽取到可读正文」）。
 - 图片能取，但只是"原站在 HTML 里写了这个 `<img>`"的图。靠 JS 后插进去的图、`background-image`、`<canvas>` 里的图都拿不到；原站若按防盗链严格校验 `Referer` 与 `Cookie`，仍可能 403，此时前端会把取不到图的格子撤掉，并提示"有 N 张图片没能取到"。
-- 有些站点对机房 IP 会返回验证码页，此时结果可能是空的。DuckDuckGo、Bing、Google 互为备份，在 Railway 上哪条通就用哪条；也可用 `SEARCH_SOURCES` 调整顺序。
-- Google 的 HTML 版式改过多次，解析器同时兼容「基本版」（`<h3><a href="/url?q=…">`）和「新版」（`<a href="/url?q=…"><h3>…`），并会剥掉 `/url?q=` 跳转包装；如果哪天 Google 又换结构，表现是「没有解析到结果」，此时改用 `serper` 最省事。
+- 有些站点对机房 IP 会返回验证码页，此时这个源会进入冷却并降级到下一个。各源互为备份，在 Railway 上哪条通就用哪条；也可用 `SEARCH_SOURCES` 调整顺序。
+- 冷却和缓存都在进程内存里，重启即清空。同一时刻并发进来的相同请求不会合并，各自都会去试上游（个人用的量级无所谓）。
+- Google 直连抓网页拿不到结果（见上文），`google` 源的解析器是给带渲染的自建服务准备的；想稳定拿 Google 结果用 `serper`。

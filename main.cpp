@@ -10,6 +10,7 @@
 #include <string>
 #include <thread>
 #include <map>
+#include <set>
 #include <functional>
 #include <cctype>
 #include <algorithm>
@@ -701,7 +702,10 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     getJSON("/api/search", { q: q }).then(function (res) {
       if (!res.ok) throw new Error(res.error || "搜索失败");
       render(res);
-      say("来自 " + res.source + " · " + res.items.length + " 条结果 · " + res.ms + " ms");
+      var down = (res.tried || []).filter(function (x) { return !x.ok; }).map(function (x) { return x.name; });
+      var msg = "来自 " + res.source + " · " + res.items.length + " 条结果 · " + res.ms + " ms" + (res.cached ? " · 缓存" : "");
+      if (down.length) msg += "（" + down.join("、") + " 暂不可用，已降级）";
+      say(msg);
     }).catch(function (e) {
       if (e.auth) { elList.innerHTML = ""; say("需要访问口令，请在下方输入", true); return; }
       elList.innerHTML = '<div class="empty">没有结果</div>';
@@ -1652,7 +1656,8 @@ static std::string base64UrlDecode(const std::string &s)
     static const std::string tbl =
         "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     std::string o;
-    int val = 0, bits = 0;
+    uint32_t val = 0; // 无符号并截断：bits 始终 < 14，留 24 位足够，避免有符号左移溢出
+    int bits = 0;
     for (char c : s)
     {
         if (c == '=')
@@ -1661,7 +1666,7 @@ static std::string base64UrlDecode(const std::string &s)
         size_t p = tbl.find(m);
         if (p == std::string::npos)
             continue;
-        val = (val << 6) | (int)p;
+        val = ((val << 6) | (uint32_t)p) & 0xFFFFFF;
         bits += 6;
         if (bits >= 8)
         {
@@ -1919,7 +1924,8 @@ static size_t hdrCb(char *p, size_t sz, size_t n, void *ud)
 static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeoutMs,
                             CURL *reuse = nullptr,
                             const std::string &referer = "",
-                            const std::string &accept = "text/html,application/xhtml+xml,*/*;q=0.8")
+                            const std::string &accept = "text/html,application/xhtml+xml,*/*;q=0.8",
+                            const std::string &acceptLang = "zh-CN,zh;q=0.9,en;q=0.8")
 {
     FetchResult r;
     bool own = (reuse == nullptr);
@@ -1951,7 +1957,7 @@ static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeo
                      "(KHTML, like Gecko) Chrome/120.0 Safari/537.36");
     struct curl_slist *hdrs = nullptr;
     hdrs = curl_slist_append(hdrs, ("Accept: " + accept).c_str());
-    hdrs = curl_slist_append(hdrs, "Accept-Language: zh-CN,zh;q=0.9,en;q=0.8");
+    hdrs = curl_slist_append(hdrs, ("Accept-Language: " + acceptLang).c_str());
     // 防盗链：有些站点只认 Referer，这里伪装成从图片自身站点来的
     if (!referer.empty())
         hdrs = curl_slist_append(hdrs, ("Referer: " + referer).c_str());
@@ -1984,7 +1990,8 @@ static FetchResult fetchOnce(const std::string &url, size_t maxBytes, long timeo
 static FetchResult fetchSafe(const std::string &urlIn, size_t maxBytes, long timeoutMs,
                             int maxHops, std::string &err,
                             const std::string &referer = "",
-                            const std::string &accept = "text/html,application/xhtml+xml,*/*;q=0.8")
+                            const std::string &accept = "text/html,application/xhtml+xml,*/*;q=0.8",
+                            const std::string &acceptLang = "zh-CN,zh;q=0.9,en;q=0.8")
 {
     std::string cur = trim(urlIn);
     CURL *h = curl_easy_init();
@@ -2011,7 +2018,7 @@ static FetchResult fetchSafe(const std::string &urlIn, size_t maxBytes, long tim
             err = "目标地址不允许访问（内网或保留地址）";
             return {};
         }
-        FetchResult r = fetchOnce(cur, maxBytes, timeoutMs, h, referer, accept);
+        FetchResult r = fetchOnce(cur, maxBytes, timeoutMs, h, referer, accept, acceptLang);
         if (!r.ok)
         {
             err = r.error.empty() ? "请求失败" : r.error;
@@ -2429,20 +2436,23 @@ static std::string jsonStrField(const std::string &obj, const char *key)
     return o;
 }
 
-static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
+// 从 from 之后的第一个 '[' 起，对数组里每个顶层对象依次调用 cb；数组结束或 cb 返回 false 即停
+static void eachArrayObject(const std::string &body, size_t from,
+                            const std::function<bool(const std::string &)> &cb)
 {
-    size_t arr = body.find("\"organic\"");
-    if (arr == std::string::npos)
+    size_t lb = body.find('[', from);
+    if (lb == std::string::npos)
         return;
-    size_t i = arr;
-    while (i < body.size() && out.size() < 20)
+    size_t i = lb + 1;
+    while (i < body.size())
     {
-        size_t ob = body.find('{', i);
-        if (ob == std::string::npos)
-            break;
+        while (i < body.size() && (std::isspace((unsigned char)body[i]) || body[i] == ','))
+            i++;
+        if (i >= body.size() || body[i] != '{')
+            return; // ']' 或者不是对象数组
         int depth = 0;
         bool inStr = false;
-        size_t j = ob;
+        size_t j = i;
         for (; j < body.size(); j++)
         {
             char c = body[j];
@@ -2460,7 +2470,18 @@ static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
                 if (depth == 0) { j++; break; }
             }
         }
-        std::string obj = body.substr(ob, j - ob);
+        if (!cb(body.substr(i, j - i)))
+            return;
+        i = j;
+    }
+}
+
+static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
+{
+    size_t arr = body.find("\"organic\"");
+    if (arr == std::string::npos)
+        return;
+    eachArrayObject(body, arr, [&out](const std::string &obj) {
         std::string title = jsonStrField(obj, "title");
         std::string link = jsonStrField(obj, "link");
         if (!title.empty() && link.rfind("http", 0) == 0)
@@ -2472,13 +2493,39 @@ static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
             it.host = hostOf(link);
             out.push_back(it);
         }
-        i = j;
-    }
+        return out.size() < 20;
+    });
+}
+
+// Brave Search API：{"web":{"results":[{"title","url","description"(带 <strong>),...}]}}
+static void parseBrave(const std::string &body, std::vector<SearchItem> &out)
+{
+    size_t web = body.find("\"web\"");
+    if (web == std::string::npos)
+        return;
+    size_t arr = body.find("\"results\"", web);
+    if (arr == std::string::npos)
+        return;
+    eachArrayObject(body, arr, [&out](const std::string &obj) {
+        std::string title = stripTags(jsonStrField(obj, "title"));
+        std::string url = jsonStrField(obj, "url");
+        if (!title.empty() && url.rfind("http", 0) == 0)
+        {
+            SearchItem it;
+            it.title = title;
+            it.url = url;
+            it.snippet = stripTags(jsonStrField(obj, "description"));
+            it.host = hostOf(url);
+            out.push_back(it);
+        }
+        return out.size() < 20;
+    });
 }
 
 // POST JSON（给 Serper 这类只收 POST 的接口用）
 static FetchResult fetchPostJson(const std::string &url, const std::string &payload,
-                                 const std::string &apiKey, size_t maxBytes, long timeoutMs)
+                                 const std::string &apiKey, size_t maxBytes, long timeoutMs,
+                                 bool post = true, const char *keyHeader = "X-API-KEY")
 {
     FetchResult r;
     UrlParts u;
@@ -2502,15 +2549,20 @@ static FetchResult fetchPostJson(const std::string &url, const std::string &payl
     buf.max = maxBytes;
     HdrCtx hc;
     struct curl_slist *hdrs = nullptr;
-    hdrs = curl_slist_append(hdrs, "Content-Type: application/json");
+    if (post)
+        hdrs = curl_slist_append(hdrs, "Content-Type: application/json");
     hdrs = curl_slist_append(hdrs, "Accept: application/json");
     if (!apiKey.empty())
-        hdrs = curl_slist_append(hdrs, (std::string("X-API-KEY: ") + apiKey).c_str());
+        hdrs = curl_slist_append(hdrs, (std::string(keyHeader) + ": " + apiKey).c_str());
 
     curl_easy_setopt(h, CURLOPT_URL, url.c_str());
-    curl_easy_setopt(h, CURLOPT_POST, 1L);
-    curl_easy_setopt(h, CURLOPT_POSTFIELDS, payload.c_str());
-    curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, (long)payload.size());
+    if (post)
+    {
+        curl_easy_setopt(h, CURLOPT_POST, 1L);
+        curl_easy_setopt(h, CURLOPT_POSTFIELDS, payload.c_str());
+        curl_easy_setopt(h, CURLOPT_POSTFIELDSIZE, (long)payload.size());
+    }
+    curl_easy_setopt(h, CURLOPT_ACCEPT_ENCODING, ""); // 让 curl 自己解 gzip
     curl_easy_setopt(h, CURLOPT_WRITEFUNCTION, capWrite);
     curl_easy_setopt(h, CURLOPT_WRITEDATA, &buf);
     curl_easy_setopt(h, CURLOPT_HEADERFUNCTION, hdrCb);
@@ -2549,103 +2601,405 @@ static const char *envOr(const char *key, const char *def)
     return (v && *v) ? v : def;
 }
 
-// 依次尝试搜索源（顺序由 SEARCH_SOURCES 决定），返回实际使用的源名称
-static std::string doSearch(const std::string &q, std::vector<SearchItem> &out, std::string &err)
+// ---- 搜索区域/语言：目标是拿境外引擎的结果，所以默认英文 + 美区 ----
+// SEARCH_HL=en  SEARCH_GL=us；想要别的区域直接改环境变量（例如 SEARCH_HL=ja SEARCH_GL=jp）
+static std::string upperStr(std::string s)
 {
+    for (auto &c : s)
+        c = (char)std::toupper((unsigned char)c);
+    return s;
+}
+static std::string searchHl() { return envOr("SEARCH_HL", "en"); }
+static std::string searchGl() { return envOr("SEARCH_GL", "us"); }
+static std::string langBase(const std::string &hl) { return hl.substr(0, hl.find('-')); }
+// en + us → en-US；已经写成 zh-CN 就原样用
+static std::string localeFull(const std::string &hl, const std::string &gl)
+{
+    return hl.find('-') != std::string::npos ? hl : hl + "-" + upperStr(gl);
+}
+static std::string acceptLangFor(const std::string &hl, const std::string &gl)
+{
+    return localeFull(hl, gl) + "," + langBase(hl) + ";q=0.9";
+}
+
+// ---- 结果清洗：去广告跳转、按地址去重 ----
+static void cleanResults(std::vector<SearchItem> &v)
+{
+    std::vector<SearchItem> o;
+    std::set<std::string> seen;
+    for (auto &it : v)
+    {
+        std::string low = toLowerStr(it.url);
+        std::string host = toLowerStr(it.host);
+        bool ad = (host.size() >= 14 && host.compare(host.size() - 14, 14, "duckduckgo.com") == 0 &&
+                   low.find("/y.js") != std::string::npos) ||
+                  low.find("bing.com/aclick") != std::string::npos ||
+                  low.find("/aclk?") != std::string::npos ||
+                  host.find("googleadservices") != std::string::npos;
+        if (ad)
+            continue;
+        std::string key = low;
+        size_t hash = key.find('#');
+        if (hash != std::string::npos)
+            key.erase(hash);
+        while (!key.empty() && key.back() == '/')
+            key.pop_back();
+        if (!seen.insert(key).second)
+            continue;
+        o.push_back(it);
+        if (o.size() >= 20)
+            break;
+    }
+    v.swap(o);
+}
+
+// ---- 源的冷却（熔断）：被拦的源一段时间内直接跳过，不再每个请求都先撞一遍 ----
+// blocked=true（验证码/JS 墙/403/429/页面改版）按 SEARCH_COOLDOWN 秒（默认 600）；
+// blocked=false（超时、5xx 这类临时问题）最多 30 秒。SEARCH_COOLDOWN=0 关闭冷却。
+struct SrcCool
+{
+    time_t until = 0;
+    std::string why;
+};
+static std::mutex g_srcMtx;
+static std::map<std::string, SrcCool> g_srcCool;
+
+static long cooldownSecs(bool blocked)
+{
+    long base = std::atol(envOr("SEARCH_COOLDOWN", "600"));
+    if (base < 0)
+        base = 0;
+    return blocked ? base : std::min<long>(base, 30);
+}
+static bool srcCooling(const std::string &name, std::string &why, long &left)
+{
+    std::lock_guard<std::mutex> lk(g_srcMtx);
+    auto it = g_srcCool.find(name);
+    if (it == g_srcCool.end())
+        return false;
+    long l = (long)(it->second.until - time(nullptr));
+    if (l <= 0)
+    {
+        g_srcCool.erase(it);
+        return false;
+    }
+    why = it->second.why;
+    left = l;
+    return true;
+}
+static void srcCoolDown(const std::string &name, const std::string &why, bool blocked)
+{
+    long s = cooldownSecs(blocked);
+    if (s <= 0)
+        return;
+    std::lock_guard<std::mutex> lk(g_srcMtx);
+    g_srcCool[name] = SrcCool{time(nullptr) + s, why};
+}
+static void srcRecovered(const std::string &name)
+{
+    std::lock_guard<std::mutex> lk(g_srcMtx);
+    g_srcCool.erase(name);
+}
+
+// ---- 搜索结果缓存：同一关键词 SEARCH_CACHE_TTL 秒（默认 300）内不重复打上游 ----
+struct CacheEnt
+{
+    time_t at = 0;
+    std::string source;
+    std::vector<SearchItem> items;
+};
+static std::mutex g_cacheMtx;
+static std::map<std::string, CacheEnt> g_searchCache;
+
+static bool cacheGet(const std::string &key, CacheEnt &out)
+{
+    long ttl = std::atol(envOr("SEARCH_CACHE_TTL", "300"));
+    if (ttl <= 0)
+        return false;
+    std::lock_guard<std::mutex> lk(g_cacheMtx);
+    auto it = g_searchCache.find(key);
+    if (it == g_searchCache.end())
+        return false;
+    if (time(nullptr) - it->second.at > ttl)
+    {
+        g_searchCache.erase(it);
+        return false;
+    }
+    out = it->second;
+    return true;
+}
+static void cachePut(const std::string &key, const std::string &source,
+                     const std::vector<SearchItem> &items)
+{
+    if (std::atol(envOr("SEARCH_CACHE_TTL", "300")) <= 0)
+        return;
+    std::lock_guard<std::mutex> lk(g_cacheMtx);
+    if (g_searchCache.size() >= 256)
+    {
+        auto oldest = g_searchCache.begin();
+        for (auto it = g_searchCache.begin(); it != g_searchCache.end(); ++it)
+            if (it->second.at < oldest->second.at)
+                oldest = it;
+        g_searchCache.erase(oldest);
+    }
+    CacheEnt e;
+    e.at = time(nullptr);
+    e.source = source;
+    e.items = items;
+    g_searchCache[key] = e;
+}
+
+// 每个源这次的尝试结果，随接口一起返回，前端据此提示“X 不可用，已降级到 Y”
+struct SrcTry
+{
+    std::string name;
+    bool ok;
+    std::string note;
+};
+
+// 抓到的页面里一条结果都没解析出来时，判断到底是「真没结果」还是「被拦了」
+// 只在解析失败后才看这些特征词，避免结果摘要里恰好出现 "unusual traffic" 之类被误判
+enum SrcKind { K_DDG, K_BING, K_GOOGLE, K_SERPER, K_BRAVE };
+static void diagnoseEmpty(SrcKind kind, const std::string &lowBody, const std::string &finalUrl,
+                          std::string &reason, bool &genuineEmpty)
+{
+    genuineEmpty = false;
+    auto has = [&lowBody](const char *s) { return lowBody.find(s) != std::string::npos; };
+    if (kind == K_GOOGLE)
+    {
+        if (has("consent.google"))
+            reason = "返回了 Cookie 同意页（欧盟出口常见）";
+        else if (has("enablejs") || has("turn on javascript"))
+            reason = "要求 JavaScript：Google 自 2025-01 起不再给纯 HTTP 请求返回结果，直连抓不到，请改用 serper/brave，或把 SEARCH_GOOGLE 指向带渲染的服务";
+        else if (has("unusual traffic") || has("/sorry/"))
+            reason = "触发人机验证，这个出口 IP 被风控了";
+        else if (has("did not match any documents") || has("没有找到和您的查询"))
+        {
+            reason = "没有结果";
+            genuineEmpty = true;
+        }
+        else
+            reason = "页面结构可能已变，解析器没找到结果";
+        return;
+    }
+    if (kind == K_BING)
+    {
+        if (hostOf(finalUrl) == "cn.bing.com")
+            reason = "被重定向到国内版 Bing（出口 IP 可能在境内，结果不是境外的）";
+        else if (has("captcha") || has("/challenge") || has("unusual traffic") || has("verify you are a human"))
+            reason = "返回了验证页，这个出口 IP 被风控了";
+        else if (has("b_no") || has("there are no results for") || has("没有找到结果"))
+        {
+            reason = "没有结果";
+            genuineEmpty = true;
+        }
+        else
+            reason = "页面结构可能已变，解析器没找到结果";
+        return;
+    }
+    if (kind == K_DDG)
+    {
+        if (has("anomaly") || has("bots use duckduckgo"))
+            reason = "返回了人机验证，这个出口 IP 被风控了";
+        else if (has("no-results") || has("no results."))
+        {
+            reason = "没有结果";
+            genuineEmpty = true;
+        }
+        else
+            reason = "页面结构可能已变，解析器没找到结果";
+        return;
+    }
+    reason = "没有解析到结果";
+}
+
+// 依次尝试搜索源（顺序由 SEARCH_SOURCES 决定），返回实际使用的源名称
+// trace：每个源这次的结果（含因冷却被跳过的）；cached：这次是否命中缓存
+static std::string doSearch(const std::string &q, std::vector<SearchItem> &out, std::string &err,
+                            std::vector<SrcTry> *trace = nullptr, bool *cached = nullptr)
+{
+    std::string hl = searchHl(), gl = searchGl();
+    std::string acceptLang = acceptLangFor(hl, gl);
+    std::string locale = localeFull(hl, gl);
+    // 带 key 的源（serper/brave）没填 key 会被自动略过，所以没配 key 时实际顺序就是 ddg,bing
+    std::string srcs = envOr("SEARCH_SOURCES", "serper,brave,ddg,bing");
+    std::string eq = urlEncode(q);
+
+    if (cached)
+        *cached = false;
+    std::string ckey = toLowerStr(q) + "|" + hl + "|" + gl + "|" + srcs;
+    {
+        CacheEnt ce;
+        if (cacheGet(ckey, ce))
+        {
+            out = ce.items;
+            if (cached)
+                *cached = true;
+            if (trace)
+                trace->push_back({ce.source, true, "缓存命中"});
+            return ce.source;
+        }
+    }
+
     std::string ddgBase = envOr("SEARCH_DDG", "https://html.duckduckgo.com/html/?q=");
     std::string bingBase = envOr("SEARCH_BING", "https://www.bing.com/search?q=");
     std::string googleBase = envOr("SEARCH_GOOGLE", "https://www.google.com/search?q=");
-    std::string srcs = envOr("SEARCH_SOURCES", "ddg,bing");
-    std::string eq = urlEncode(q);
     std::string serperKey = envOr("SERPER_KEY", "");
+    std::string braveKey = envOr("BRAVE_KEY", envOr("BRAVE_API_KEY", ""));
 
-    enum Kind { K_DDG, K_BING, K_GOOGLE, K_SERPER };
+    // Bing：用 setmkt/cc 指定美区；英文界面再加 ensearch=1（国际版），避免拿到国内版结果
+    std::string bingUrl = bingBase + eq + "&count=20&setmkt=" + locale + "&setlang=" + langBase(hl) +
+                          "&cc=" + upperStr(gl) + (langBase(hl) == "en" ? "&ensearch=1" : "");
+    std::string ddgUrl = ddgBase + eq + "&kl=" + toLowerStr(gl) + "-" + langBase(hl);
+    std::string googleUrl = googleBase + eq + "&num=10&hl=" + langBase(hl) + "&gl=" + toLowerStr(gl);
+
     struct Src
     {
         std::string name, url;
-        Kind kind;
+        SrcKind kind;
     };
     std::vector<Src> list;
 
-    // SEARCH_SOURCES 里的先后顺序就是尝试顺序，例如 google,ddg,bing
+    // SEARCH_SOURCES 里的先后顺序就是尝试顺序，例如 serper,bing,ddg
     std::stringstream ss(srcs);
     std::string one;
     while (std::getline(ss, one, ','))
     {
         one = toLowerStr(trim(one));
         if (one == "ddg" || one == "duckduckgo")
-            list.push_back({"DuckDuckGo", ddgBase + eq, K_DDG});
+            list.push_back({"DuckDuckGo", ddgUrl, K_DDG});
         else if (one == "bing")
-            list.push_back({"Bing", bingBase + eq + "&count=20", K_BING});
+            list.push_back({"Bing", bingUrl, K_BING});
         else if (one == "google")
-            list.push_back({"Google", googleBase + eq + "&num=10&hl=zh-CN", K_GOOGLE});
+            list.push_back({"Google", googleUrl, K_GOOGLE});
         else if (one == "serper" && !serperKey.empty())
             list.push_back({"Google (Serper)", envOr("SERPER_URL", "https://google.serper.dev/search"), K_SERPER});
+        else if (one == "brave" && !braveKey.empty())
+            list.push_back({"Brave Search",
+                            std::string(envOr("BRAVE_URL", "https://api.search.brave.com/res/v1/web/search")) +
+                                "?q=" + eq + "&count=20&country=" + upperStr(gl) + "&search_lang=" + langBase(hl),
+                            K_BRAVE});
     }
     if (list.empty())
-        list.push_back({"Bing", bingBase + eq + "&count=20", K_BING});
+        list.push_back({"Bing", bingUrl, K_BING});
 
-    std::vector<std::string> errs;
-    auto fail = [&errs](const std::string &m) { errs.push_back(m); };
+    // 冷却中的源先跳过；如果全都在冷却，就没有可降级的对象，全部放行再试一遍
+    std::vector<Src> active;
     for (auto &s : list)
     {
-        // Serper 这类代理接口走 POST + JSON
-        if (s.kind == K_SERPER)
+        std::string why;
+        long left = 0;
+        if (srcCooling(s.name, why, left))
         {
-            std::string payload = "{\"q\":\"" + jsonEscape(q) + "\",\"num\":10,\"hl\":\"zh-cn\"}";
-            FetchResult r = fetchPostJson(s.url, payload, serperKey, 1024 * 1024, 15000);
+            if (trace)
+                trace->push_back({s.name, false, "冷却中（还剩 " + std::to_string(left) + " 秒）：" + why});
+        }
+        else
+            active.push_back(s);
+    }
+    if (active.empty())
+    {
+        active = list;
+        if (trace)
+            trace->clear();
+    }
+
+    std::vector<std::string> errs;
+    std::string emptyFrom; // 某个源页面正常、只是这个词没结果
+    auto bad = [&](const Src &s, const std::string &msg, bool blocked) {
+        errs.push_back(s.name + "：" + msg);
+        if (trace)
+            trace->push_back({s.name, false, msg});
+        srcCoolDown(s.name, msg, blocked);
+    };
+    auto good = [&](const Src &s, std::vector<SearchItem> &got) {
+        cleanResults(got);
+        out = got;
+        srcRecovered(s.name);
+        if (trace)
+            trace->push_back({s.name, true, ""});
+        cachePut(ckey, s.name, out);
+        return s.name;
+    };
+
+    for (auto &s : active)
+    {
+        // Serper / Brave 这类 API 源：JSON，不用解析网页
+        if (s.kind == K_SERPER || s.kind == K_BRAVE)
+        {
+            FetchResult r;
+            if (s.kind == K_SERPER)
+            {
+                std::string payload = "{\"q\":\"" + jsonEscape(q) + "\",\"num\":10,\"hl\":\"" +
+                                      jsonEscape(langBase(hl)) + "\",\"gl\":\"" + jsonEscape(toLowerStr(gl)) + "\"}";
+                r = fetchPostJson(s.url, payload, serperKey, 1024 * 1024, 15000);
+            }
+            else
+                r = fetchPostJson(s.url, "", braveKey, 1024 * 1024, 15000, false, "X-Subscription-Token");
             if (!r.ok)
             {
-                fail(s.name + "：" + r.error);
+                bad(s, r.error, false);
+                continue;
+            }
+            if (r.status == 401 || r.status == 402 || r.status == 403 || r.status == 429)
+            {
+                bad(s, "HTTP " + std::to_string(r.status) + "（key 无效、额度用完或被限流）", true);
                 continue;
             }
             if (r.status != 200)
             {
-                fail(s.name + "：HTTP " + std::to_string(r.status));
+                bad(s, "HTTP " + std::to_string(r.status), r.status < 500);
                 continue;
             }
             std::vector<SearchItem> got;
-            parseSerper(r.body, got);
+            if (s.kind == K_SERPER)
+                parseSerper(r.body, got);
+            else
+                parseBrave(r.body, got);
+            cleanResults(got);
             if (!got.empty())
-            {
-                out = got;
-                return s.name;
-            }
-            fail(s.name + "：没有解析到结果");
+                return good(s, got);
+            // 200 且 JSON 正常，只是没结果：源本身没问题，不冷却，也不算“不可用”，让后面的源再试
+            if (trace)
+                trace->push_back({s.name, true, "没有结果"});
+            if (emptyFrom.empty())
+                emptyFrom = s.name;
             continue;
         }
 
         std::string e2;
-        FetchResult r = fetchSafe(s.url, 3 * 1024 * 1024, 12000, 3, e2);
+        FetchResult r = fetchSafe(s.url, 3 * 1024 * 1024, 12000, 3, e2, "",
+                                  "text/html,application/xhtml+xml,*/*;q=0.8", acceptLang);
         if (!r.ok)
         {
-            fail(s.name + "：" + e2);
+            bad(s, e2, false);
+            continue;
+        }
+        if (r.status == 403 || r.status == 429)
+        {
+            bad(s, "被限流/拒绝（HTTP " + std::to_string(r.status) + "），这个出口 IP 可能被风控", true);
+            continue;
+        }
+        if (r.status == 202 && s.kind == K_DDG)
+        {
+            bad(s, "返回人机验证（HTTP 202）", true);
             continue;
         }
         if (r.status != 200)
         {
-            fail(s.name + "：HTTP " + std::to_string(r.status));
+            bad(s, "HTTP " + std::to_string(r.status), r.status < 500);
             continue;
-        }
-        if (s.kind == K_GOOGLE)
-        {
-            std::string low = toLowerStr(r.body.substr(0, 200000));
-            if (low.find("consent.google") != std::string::npos)
-            {
-                fail("Google：返回了 Cookie 同意页（欧盟出口常见）");
-                continue;
-            }
-            if (low.find("unusual traffic") != std::string::npos ||
-                low.find("/sorry/") != std::string::npos)
-            {
-                fail("Google：触发人机验证，这个 IP 被风控了");
-                continue;
-            }
         }
         // 被风控时常见几百字节甚至 1 字节的“空响应”，换个源再试
         if (r.body.size() < 512)
         {
-            fail(s.name + "：响应过于精简，可能被拦截");
+            bad(s, "响应过于精简（" + std::to_string(r.body.size()) + " 字节），可能被拦截", true);
+            continue;
+        }
+        // 国内版 Bing 的结果不是境外的，直接当失败，别当成功返回
+        if (s.kind == K_BING && hostOf(r.finalUrl) == "cn.bing.com")
+        {
+            bad(s, "被重定向到国内版 Bing（出口 IP 可能在境内，结果不是境外的）", true);
             continue;
         }
         std::string body = toUtf8(r.body, charsetOf(r));
@@ -2657,12 +3011,30 @@ static std::string doSearch(const std::string &q, std::vector<SearchItem> &out, 
             parseBing(body, got);
         else
             parseGoogle(body, got);
+        cleanResults(got);
         if (!got.empty())
+            return good(s, got);
+
+        std::string reason;
+        bool genuine = false;
+        diagnoseEmpty(s.kind, toLowerStr(body.substr(0, 200000)), r.finalUrl, reason, genuine);
+        if (genuine)
         {
-            out = got;
-            return s.name;
+            // 页面正常、只是这个词没结果：源没问题，不冷却，也不算“不可用”
+            if (trace)
+                trace->push_back({s.name, true, reason});
+            if (emptyFrom.empty())
+                emptyFrom = s.name;
         }
-        fail(s.name + "：没有解析到结果");
+        else
+            bad(s, reason, true);
+    }
+
+    // 有源页面正常、只是这个词没结果：按“零条结果”正常返回，而不是报 502
+    if (!emptyFrom.empty())
+    {
+        out.clear();
+        return emptyFrom;
     }
     // 把每个源的失败原因都拼出来，便于判断是哪一步被拦
     std::string all;
@@ -3470,17 +3842,33 @@ void handleClient(int clientFd)
             }
             std::vector<SearchItem> items;
             std::string err;
-            std::string source = doSearch(q, items, err);
+            std::vector<SrcTry> trace;
+            bool fromCache = false;
+            std::string source = doSearch(q, items, err, &trace, &fromCache);
             g_inflight--;
+
+            // 每个源这次的尝试结果：前端用来提示“X 不可用，已降级到 Y”
+            std::string tried = "[";
+            for (size_t i = 0; i < trace.size(); i++)
+            {
+                if (i)
+                    tried += ",";
+                tried += "{\"name\":\"" + jsonEscape(trace[i].name) + "\",\"ok\":" +
+                         (trace[i].ok ? "true" : "false") + ",\"note\":\"" +
+                         jsonEscape(trace[i].note) + "\"}";
+            }
+            tried += "]";
 
             if (source.empty())
             {
-                reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(err) + "\"}");
+                reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(err) +
+                               "\",\"tried\":" + tried + "}");
                 return;
             }
             std::string b = "{\"ok\":true,\"source\":\"" + jsonEscape(source) +
                             "\",\"q\":\"" + jsonEscape(q) + "\",\"ms\":" +
-                            std::to_string(elapsedMs()) + ",\"items\":[";
+                            std::to_string(elapsedMs()) + ",\"cached\":" +
+                            (fromCache ? "true" : "false") + ",\"tried\":" + tried + ",\"items\":[";
             for (size_t i = 0; i < items.size(); i++)
             {
                 if (i)

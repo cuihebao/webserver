@@ -1,8 +1,10 @@
 // 生成离线预览版：把 /api/ssq/sync 的响应写死，方便不起服务就能截图看效果
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const root = "C:/Users/cui/Downloads/webserver-main/webserver-main";
+const root = ROOT;
 const cpp = fs.readFileSync(path.join(root, "main.cpp"), "utf8");
 const html = cpp.slice(cpp.indexOf('R"PAGE(') + 7, cpp.indexOf(')PAGE"'));
 

@@ -1,8 +1,10 @@
 // 从 main.cpp 里抽出网页 + 算法段，在 node 里跑一遍，与 ref.py 的结果对比
 import fs from "fs";
 import path from "path";
+import { fileURLToPath } from "url";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const root = "C:/Users/cui/Downloads/webserver-main/webserver-main";
+const root = ROOT;
 const cpp = fs.readFileSync(path.join(root, "main.cpp"), "utf8");
 
 const pageStart = cpp.indexOf('R"PAGE(');

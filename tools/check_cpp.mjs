@@ -1,7 +1,10 @@
 // 粗略静态检查：逐行去掉字符串/注释后统计括号配对 + 原始字符串边界 + 关键符号
 import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-const cpp = fs.readFileSync("C:/Users/cui/Downloads/webserver-main/webserver-main/main.cpp", "utf8");
+const cpp = fs.readFileSync(path.join(ROOT, "main.cpp"), "utf8");
 const pageStart = cpp.indexOf('R"PAGE(');
 const pageEnd = cpp.indexOf(')PAGE"');
 if (pageStart < 0 || pageEnd < 0) throw new Error("页面原始字符串边界缺失");

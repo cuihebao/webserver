@@ -4,8 +4,11 @@ import csv
 import json
 import sys
 
-SRC = r"C:\Users\cui\Downloads\双色球历史开奖记录.csv"
-OUT = r"C:\Users\cui\Downloads\webserver-main\webserver-main\ssq_data.h"
+import os
+HERE = os.path.dirname(os.path.abspath(__file__))
+# CSV 默认路径沿用原来的，换机器时用环境变量 SSQ_CSV 指定
+SRC = os.environ.get("SSQ_CSV", r"C:\Users\cui\Downloads\双色球历史开奖记录.csv")
+OUT = os.path.join(HERE, "..", "ssq_data.h")
 
 rows = []
 with open(SRC, encoding="utf-8-sig", newline="") as f:

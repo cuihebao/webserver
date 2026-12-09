@@ -4,7 +4,10 @@ import csv
 import json
 import re
 
-SRC = r"C:\Users\cui\Downloads\双色球历史开奖记录.csv"
+import os
+HERE = os.path.dirname(os.path.abspath(__file__))
+# CSV 默认路径沿用原来的，换机器时用环境变量 SSQ_CSV 指定
+SRC = os.environ.get("SSQ_CSV", r"C:\Users\cui\Downloads\双色球历史开奖记录.csv")
 
 W_RED_D = [0.3218402127149693, -0.17259459846878225, -0.8168465914177818, -2.650201126733598,
            -1.9406420791170398, 0.7813309987600768, 0.03377056713492157, -2.377343422708647]
@@ -74,7 +77,7 @@ def main():
     # 导出期望结果，供 node 测试对比
     exp = {"n": n, "issue": rows[-1][0], "reds": reds, "blue": blue,
            "red_scores": [sr[j] for j in range(33)], "blue_scores": [sb[j] for j in range(16)]}
-    with open(r"C:\Users\cui\Downloads\webserver-main\webserver-main\tools\expected.json", "w", encoding="utf-8") as f:
+    with open(os.path.join(HERE, "expected.json"), "w", encoding="utf-8") as f:
         json.dump(exp, f, ensure_ascii=False)
     print("expected.json 已写出")
 
