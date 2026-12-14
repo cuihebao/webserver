@@ -771,7 +771,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   var curQ = "", curPage = 1, curItems = [], curBlocks = [], curImages = [], curTitle = "",
       stack = [], busy = false, hasMore = false;
   var trOn = localStorage.getItem("gw_tr") !== "0";
-  var readerZhMap = null, readerZhOn = false, trBusy = false;
+  var readerZhMap = null, readerZhOn = false, trBusy = false, curPaa = [];
 
   if (dark) document.body.classList.add("dark");
   elTr.checked = trOn;
@@ -877,6 +877,30 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     }).then(function () { trBusy = false; });
   }
 
+  // 相关问题也翻成中文，翻完只重画这一块
+  function maybeTranslatePaa(list) {
+    if (!trOn || !list || !list.length) return;
+    var need = [];
+    list.forEach(function (p) {
+      if (p.zh) return;
+      [p.q, p.s].forEach(function (t) {
+        if (t && t.trim() && need.indexOf(t) < 0) need.push(t);
+      });
+    });
+    if (!need.length) return;
+    var chunk = need.slice(0, 12);
+    translateTexts(chunk).then(function (out) {
+      var map = {};
+      chunk.forEach(function (t, i) { map[t] = out[i]; });
+      list.forEach(function (p) {
+        if (p.zh) return;
+        var q2 = map[p.q], s2 = map[p.s];
+        if ((q2 && q2 !== p.q) || (s2 && s2 !== p.s)) p.zh = { q: q2 || p.q, s: s2 || p.s };
+      });
+      renderPaa(curPaa);
+    }).catch(function () {});
+  }
+
   function say(msg, bad) {
     elHint.textContent = msg;
     elHint.className = "hint" + (bad ? " bad" : "");
@@ -943,8 +967,10 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
         renderList(items, append);
         if (!append) {
           renderAnswer(res);
-          renderPaa(res);
+          curPaa = res.paa || [];
+          renderPaa(curPaa);
           renderRelated(res);
+          maybeTranslatePaa(curPaa);
         }
         elMoreWrap.hidden = !hasMore;
         maybeTranslate(items);
@@ -1024,19 +1050,20 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     elAns.hidden = false;
   }
 
-  function renderPaa(res) {
-    var list = res.paa || [];
+  function renderPaa(list) {
+    list = list || [];
     if (!list.length) { elPaaC.hidden = true; return; }
     elPaa.innerHTML = "";
     list.forEach(function (p, i) {
       var d = document.createElement("details");
       if (i === 0) d.open = true;
+      var zh = trOn && p.zh;
       var s = document.createElement("summary");
-      s.textContent = p.q;
+      s.textContent = zh ? zh.q : p.q;
       d.appendChild(s);
       if (p.s) {
         var t = document.createElement("p");
-        t.innerHTML = mark(p.s, curQ);
+        t.innerHTML = mark(zh ? zh.s : p.s, curQ);
         d.appendChild(t);
       }
       if (p.u) {
@@ -1243,7 +1270,8 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     localStorage.setItem("gw_tr", trOn ? "1" : "0");
     if (curItems.length) {
       renderList(curItems, false);
-      if (trOn) maybeTranslate(curItems);
+      renderPaa(curPaa);
+      if (trOn) { maybeTranslate(curItems); maybeTranslatePaa(curPaa); }
     }
     if (!elReader.hidden) renderReaderBody();
   });
