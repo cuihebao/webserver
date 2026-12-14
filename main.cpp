@@ -655,6 +655,10 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   .links a:hover{color:#2563eb}
   body.dark .links a{color:#a8b1bf}
   .foot{text-align:center;font-size:11.5px;color:#a1a7b3;line-height:1.8;margin-top:6px}
+  .sw{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#6b7280;cursor:pointer;user-select:none;padding:0 4px}
+  .sw input{accent-color:#2563eb}
+  body.dark .sw{color:#9ca3af}
+  .orig{font-size:12px;color:#9ca3af;margin-top:4px;line-height:1.6;word-break:break-word}
   @media (max-width:420px){
     .card{border-radius:14px;padding:14px}
     .btn{padding:12px 16px;font-size:13px}
@@ -684,6 +688,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
         <option value="y">一年内</option>
       </select>
       <input id="site" type="text" placeholder="只看某个站（如 docs.python.org，可留空）" autocomplete="off" spellcheck="false">
+      <label class="sw" title="把标题和摘要译成中文，原文保留在下面一行"><input type="checkbox" id="tr" checked>译成中文</label>
     </div>
     <div class="hist" id="hist" hidden></div>
     <div class="hint" id="hint">结果点开后在页面内阅读，正文里的链接可以继续点。</div>
@@ -724,6 +729,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       <a class="mini" id="darkBtn">夜间</a>
       <a class="mini" id="copyBtn">复制全文</a>
       <a class="mini" id="mdBtn">下载 .md</a>
+      <a class="mini" id="trBtn" hidden>译成中文</a>
       <a class="mini" id="im">隐藏图片</a>
       <span class="sp"></span>
       <a class="mini" id="raw" target="_blank" rel="noopener noreferrer">原页面 ↗</a>
@@ -751,6 +757,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       elTbs = $("tbs"), elSite = $("site"), elHist = $("hist"), elMore = $("more"),
       elMoreWrap = $("moreWrap"), elAns = $("ans"), elPaaC = $("paaC"), elPaa = $("paa"),
       elRelC = $("relC"), elRel = $("rel"), elToc = $("toc"), elTocBtn = $("tocBtn"),
+      elTr = $("tr"), elTrBtn = $("trBtn"),
       elDark = $("darkBtn"), elCopy = $("copyBtn"), elMd = $("mdBtn");
 
   var KEY = "gw_k", IMG_KEY = "gw_img", HIST_KEY = "gw_hist", FS_KEY = "gw_fs", DARK_KEY = "gw_dark";
@@ -763,8 +770,11 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
 
   var curQ = "", curPage = 1, curItems = [], curBlocks = [], curImages = [], curTitle = "",
       stack = [], busy = false, hasMore = false;
+  var trOn = localStorage.getItem("gw_tr") !== "0";
+  var readerZhMap = null, readerZhOn = false, trBusy = false;
 
   if (dark) document.body.classList.add("dark");
+  elTr.checked = trOn;
   elB.style.fontSize = fontSize + "px";
 
   function esc(s) {
@@ -811,6 +821,60 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
           return j;
         });
     });
+  }
+
+  function postJSON(path, obj) {
+    return fetch(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Token": token },
+      body: JSON.stringify(obj)
+    }).then(function (r) {
+      if (r.status === 401) {
+        elToken.hidden = false;
+        var e = new Error("需要访问口令");
+        e.auth = true;
+        throw e;
+      }
+      return r.json().then(function (j) {
+        if (!j || j.ok !== true) throw new Error((j && j.error) || ("HTTP " + r.status));
+        return j;
+      });
+    });
+  }
+
+  function translateTexts(texts) {
+    if (!texts || !texts.length) return Promise.resolve([]);
+    return postJSON("/api/translate", { texts: texts, to: "zh-CN" }).then(function (j) {
+      return j.texts || [];
+    });
+  }
+
+  // 列表：把没译过的标题/摘要一次送上去，回来后只重画列表
+  function maybeTranslate(items) {
+    if (!trOn || trBusy) return;
+    var need = [];
+    items.forEach(function (it) {
+      if (it.zh) return;
+      [it.title, it.snippet].forEach(function (t) {
+        if (t && t.trim() && need.indexOf(t) < 0) need.push(t);
+      });
+    });
+    if (!need.length) return;
+    var chunk = need.slice(0, 24);
+    trBusy = true;
+    translateTexts(chunk).then(function (out) {
+      var map = {};
+      chunk.forEach(function (t, i) { map[t] = out[i]; });
+      items.forEach(function (it) {
+        if (it.zh) return;
+        var t2 = map[it.title], s2 = map[it.snippet];
+        if ((t2 && t2 !== it.title) || (s2 && s2 !== it.snippet))
+          it.zh = { t: t2 || it.title, s: s2 || it.snippet };
+      });
+      renderList(curItems, false);
+    }).catch(function (e) {
+      if (!e.auth) say("翻译暂时不可用：" + e.message, false);
+    }).then(function () { trBusy = false; });
   }
 
   function say(msg, bad) {
@@ -883,6 +947,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
           renderRelated(res);
         }
         elMoreWrap.hidden = !hasMore;
+        maybeTranslate(items);
         var msg = "来自 " + (res.source || "Serper") + " · 共 " + curItems.length + " 条 · " +
                   res.ms + " ms" + (res.cached ? " · 缓存" : "");
         say(msg);
@@ -911,13 +976,15 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     }
     items.forEach(function (it) {
       var d = document.createElement("div");
+      var zh = trOn && it.zh;
       d.className = "item";
       d.innerHTML =
         '<span class="badge">' + esc(it.host || "") + '</span>' +
         '<span class="acts"><a href="' + esc(it.url) + '" target="_blank" rel="noopener noreferrer" data-a="raw">原文 ↗</a>' +
         '<a href="javascript:void(0)" data-a="cp">复制</a></span>' +
-        '<div class="t">' + mark(it.title, curQ) + '</div>' +
-        '<div class="s">' + mark(it.snippet, curQ) + '</div>';
+        '<div class="t">' + mark(zh ? zh.t : it.title, curQ) + '</div>' +
+        (zh ? '<div class="orig">' + mark(it.title, curQ) + '</div>' : '') +
+        '<div class="s">' + mark(zh ? zh.s : it.snippet, curQ) + '</div>';
       d.addEventListener("click", function (e) {
         var a = e.target.closest("[data-a]");
         if (a) {
@@ -1037,10 +1104,31 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     elI.hidden = false;
   }
 
+  function displayText(idx, b) {
+    if (readerZhOn && readerZhMap && readerZhMap[idx]) return readerZhMap[idx];
+    return b.n;
+  }
+
+  function renderReaderBody() {
+    elB.innerHTML = "";
+    curBlocks.forEach(function (b, idx) {
+      var tag = b.t === "h" ? "h2" : (b.t === "li" ? "li" : (b.t === "q" ? "blockquote" : "p"));
+      var el = document.createElement(tag);
+      el.id = "b" + idx;
+      el.innerHTML = mark(displayText(idx, b), curQ);
+      elB.appendChild(el);
+    });
+    if (!curBlocks.length)
+      elB.innerHTML = '<p>这个页面没有抽取到可读正文（可能是脚本渲染、需要登录，或内容在图片里）。</p>';
+    renderToc();
+  }
+
   function renderToc() {
     var hs = [];
     curBlocks.forEach(function (b, idx) {
-      if (b.t === "h") hs.push({ i: idx, n: b.n, lv: b.n.length <= 24 ? 1 : 2 });
+      if (b.t !== "h") return;
+      var label = displayText(idx, b);
+      hs.push({ i: idx, n: label, lv: label.length <= 24 ? 1 : 2 });
     });
     if (hs.length < 2) { elTocBtn.hidden = true; elToc.hidden = true; elToc.innerHTML = ""; return; }
     elTocBtn.hidden = false;
@@ -1107,18 +1195,11 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       elT.textContent = curTitle;
       elM.textContent = res.url;
       elRaw.href = res.url;
-      elB.innerHTML = "";
-      curBlocks.forEach(function (b, idx) {
-        var tag = b.t === "h" ? "h2" : (b.t === "li" ? "li" : (b.t === "q" ? "blockquote" : "p"));
-        var el = document.createElement(tag);
-        el.id = "b" + idx;
-        el.innerHTML = mark(b.n, q || curQ);
-        elB.appendChild(el);
-      });
-      if (!curBlocks.length) {
-        elB.innerHTML = '<p>这个页面没有抽取到可读正文（可能是脚本渲染、需要登录，或内容在图片里）。</p>';
-      }
-      renderToc();
+      readerZhMap = null;
+      readerZhOn = false;
+      elTrBtn.hidden = !curBlocks.length;
+      elTrBtn.textContent = "译成中文";
+      renderReaderBody();
       renderImages(res.images || []);
       if (res.links && res.links.length) {
         elL.hidden = false;
@@ -1155,6 +1236,59 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     localStorage.setItem(KEY, token);
     elToken.hidden = true;
     if (curQ) submit(curQ);
+  });
+
+  elTr.addEventListener("change", function () {
+    trOn = elTr.checked;
+    localStorage.setItem("gw_tr", trOn ? "1" : "0");
+    if (curItems.length) {
+      renderList(curItems, false);
+      if (trOn) maybeTranslate(curItems);
+    }
+    if (!elReader.hidden) renderReaderBody();
+  });
+
+  elTrBtn.addEventListener("click", function () {
+    if (trBusy) return;
+    if (readerZhMap) {
+      readerZhOn = !readerZhOn;
+      elTrBtn.textContent = readerZhOn ? "看原文" : "译成中文";
+      renderReaderBody();
+      return;
+    }
+    if (!curBlocks.length) return;
+    var idxs = [], texts = [];
+    curBlocks.forEach(function (b, i) {
+      if (b.n && b.n.trim()) { idxs.push(i); texts.push(b.n); }
+    });
+    if (!texts.length) return;
+    trBusy = true;
+    var map = {}, done = 0;
+    elTrBtn.textContent = "翻译中 0/" + texts.length;
+    function step() {
+      if (done >= texts.length) {
+        readerZhMap = map;
+        readerZhOn = true;
+        trBusy = false;
+        elTrBtn.textContent = "看原文";
+        renderReaderBody();
+        say("已把 " + texts.length + " 段译成中文");
+        return;
+      }
+      var base = done;
+      var chunk = texts.slice(done, done + 16);
+      done += chunk.length;
+      translateTexts(chunk).then(function (out) {
+        out.forEach(function (t, i) { if (t) map[idxs[base + i]] = t; });
+        elTrBtn.textContent = "翻译中 " + Math.min(done, texts.length) + "/" + texts.length;
+        step();
+      }).catch(function (e) {
+        trBusy = false;
+        elTrBtn.textContent = "译成中文";
+        say("翻译失败：" + e.message, true);
+      });
+    }
+    step();
   });
 
   elTbs.addEventListener("change", function () { if (curQ) submit(curQ); });
@@ -3071,6 +3205,340 @@ static SearchOut doSearch(const std::string &q, int page, int num, const std::st
     return o;
 }
 
+// ============ 翻译：Google 免费 gtx 接口（无需 key，可批量、带缓存）============
+// 只在服务端发请求，浏览器永远不直连 Google。整段中文会自动跳过。
+static std::mutex g_trMtx;
+static std::map<std::string, std::string> g_trCache;
+
+struct TrStat
+{
+    int okCount = 0, failCount = 0;
+    long lastMs = 0;
+    long long lastAt = 0;
+    std::string lastErr;
+};
+static std::mutex g_trStatMtx;
+static TrStat g_trStat;
+
+static void trStatOk(long ms)
+{
+    std::lock_guard<std::mutex> lk(g_trStatMtx);
+    g_trStat.okCount++;
+    g_trStat.lastMs = ms;
+    g_trStat.lastAt = (long long)time(nullptr);
+    g_trStat.lastErr.clear();
+}
+static void trStatFail(const std::string &e)
+{
+    std::lock_guard<std::mutex> lk(g_trStatMtx);
+    g_trStat.failCount++;
+    g_trStat.lastAt = (long long)time(nullptr);
+    g_trStat.lastErr = e;
+}
+
+// 读一个 JSON 字符串：q 指向开头的引号，end 回传结尾引号的位置
+static std::string jsonStringAt(const std::string &s, size_t q, bool &ok, size_t &end)
+{
+    ok = false;
+    end = q;
+    if (q >= s.size() || s[q] != '"')
+        return "";
+    std::string o;
+    size_t i = q + 1;
+    for (; i < s.size(); i++)
+    {
+        char c = s[i];
+        if (c == '"')
+        {
+            ok = true;
+            end = i;
+            break;
+        }
+        if (c == '\\' && i + 1 < s.size())
+        {
+            char n = s[++i];
+            if (n == 'n')
+                o += '\n';
+            else if (n == 't')
+                o += '\t';
+            else if (n == 'r')
+                o += '\r';
+            else if (n == 'b')
+                o += '\b';
+            else if (n == 'f')
+                o += '\f';
+            else if (n == 'u' && i + 4 < s.size())
+            {
+                int cp = 0;
+                bool hexok = true;
+                for (int d = 1; d <= 4; d++)
+                {
+                    char hc = s[i + d];
+                    int v;
+                    if (hc >= '0' && hc <= '9')
+                        v = hc - '0';
+                    else if (hc >= 'a' && hc <= 'f')
+                        v = hc - 'a' + 10;
+                    else if (hc >= 'A' && hc <= 'F')
+                        v = hc - 'A' + 10;
+                    else
+                    {
+                        hexok = false;
+                        break;
+                    }
+                    cp = cp * 16 + v;
+                }
+                i += 4;
+                if (hexok && cp > 0 && cp < 0x110000)
+                {
+                    if (cp < 0x80)
+                        o += (char)cp;
+                    else if (cp < 0x800)
+                    {
+                        o += (char)(0xC0 | (cp >> 6));
+                        o += (char)(0x80 | (cp & 0x3F));
+                    }
+                    else
+                    {
+                        o += (char)(0xE0 | (cp >> 12));
+                        o += (char)(0x80 | ((cp >> 6) & 0x3F));
+                        o += (char)(0x80 | (cp & 0x3F));
+                    }
+                }
+            }
+            else
+                o += n;
+            continue;
+        }
+        o += c;
+    }
+    return o;
+}
+
+// 已经是中文的段落不必再翻
+static bool mostlyCjk(const std::string &s)
+{
+    size_t cjk = 0, other = 0;
+    for (size_t i = 0; i < s.size();)
+    {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 0xE4 && c <= 0xE9)
+        {
+            cjk += 3;
+            i += 3;
+        }
+        else if (c == 0xEF && i + 2 < s.size())
+            i += 3; // 全角标点不算内容
+        else if (c < 0x80)
+        {
+            if (!std::isspace(c))
+                other++;
+            i++;
+        }
+        else
+        {
+            other += 2;
+            i += 2;
+        }
+    }
+    return cjk > 0 && cjk >= other;
+}
+
+// 一段文字 → gtx → 译文
+static bool googleTranslateOnce(const std::string &text, const std::string &tl,
+                                std::string &out, std::string &err)
+{
+    std::string base = envOr("TR_URL", "https://translate.googleapis.com/translate_a/single");
+    std::string url = base + "?client=gtx&sl=auto&dt=t&tl=" + urlEncode(tl) + "&q=" + urlEncode(text);
+    FetchResult r = fetchSafe(url, 512 * 1024, 12000, 2, err, "",
+                              "application/json,text/plain,*/*", "en-US,en;q=0.9");
+    if (!r.ok)
+        return false;
+    if (r.status == 429)
+    {
+        err = "翻译接口限流（HTTP 429）";
+        return false;
+    }
+    if (r.status != 200)
+    {
+        err = "翻译接口返回 HTTP " + std::to_string(r.status);
+        return false;
+    }
+
+    // 响应形如 [[["译文","原文",null,null,10],["第二句","orig2",...]],null,"en",...]
+    size_t p = r.body.find("[[[\"");
+    if (p == std::string::npos)
+    {
+        err = "翻译结果格式不认识";
+        return false;
+    }
+    std::string joined;
+    size_t i = p + 3;
+    while (i < r.body.size())
+    {
+        bool ok = false;
+        size_t end = i;
+        std::string seg = jsonStringAt(r.body, i, ok, end);
+        if (!ok)
+            break;
+        joined += seg;
+        size_t close = r.body.find(']', end + 1);
+        if (close == std::string::npos)
+            break;
+        if (r.body.compare(close + 1, 2, ",[") != 0)
+            break;
+        size_t nq = r.body.find('"', close + 2);
+        if (nq == std::string::npos)
+            break;
+        i = nq;
+    }
+    if (joined.empty())
+    {
+        err = "翻译结果为空";
+        return false;
+    }
+    out = joined;
+    return true;
+}
+
+// 长段落切成两半再拼，避免 URL 过长
+static bool googleTranslateChunked(const std::string &text, const std::string &tl,
+                                   std::string &out, std::string &err, int depth = 0)
+{
+    if (text.size() <= 1800)
+        return googleTranslateOnce(text, tl, out, err);
+    if (depth >= 2)
+    {
+        err = "段落太长，跳过了";
+        return false;
+    }
+    size_t cut = text.rfind(' ', 1800);
+    if (cut == std::string::npos || cut < 200)
+        cut = 1800;
+    std::string a = text.substr(0, cut);
+    std::string b = text.substr(cut);
+    std::string ta, tb, e1, e2;
+    bool okA = googleTranslateChunked(a, tl, ta, e1, depth + 1);
+    bool okB = googleTranslateChunked(b, tl, tb, e2, depth + 1);
+    if (!okA && !okB)
+    {
+        err = e1.empty() ? e2 : e1;
+        return false;
+    }
+    out = (okA ? ta : a) + (okB ? tb : b);
+    return true;
+}
+
+// 批量：跳过中文/空串，先查缓存，剩下的最多 6 路并发
+static std::vector<std::string> translateMany(const std::vector<std::string> &in,
+                                              const std::string &tl,
+                                              std::string &err, int &failed, long &ms)
+{
+    auto t0 = std::chrono::steady_clock::now();
+    std::vector<std::string> out(in.size());
+    std::vector<int> todo;
+    auto cacheKey = [&tl](const std::string &t) { return tl + "\x1f" + t; };
+
+    {
+        std::lock_guard<std::mutex> lk(g_trMtx);
+        for (size_t i = 0; i < in.size(); i++)
+        {
+            const std::string &t = in[i];
+            if (t.size() < 2 || mostlyCjk(t))
+            {
+                out[i] = t;
+                continue;
+            }
+            auto it = g_trCache.find(cacheKey(t));
+            if (it != g_trCache.end())
+            {
+                out[i] = it->second;
+                continue;
+            }
+            todo.push_back((int)i);
+        }
+    }
+
+    failed = 0;
+    if (!todo.empty())
+    {
+        std::atomic<size_t> next{0};
+        std::mutex errMtx;
+        std::vector<std::string> fails;
+        size_t workers = std::min<size_t>(6, todo.size());
+        std::vector<std::thread> ths;
+        for (size_t w = 0; w < workers; w++)
+        {
+            ths.emplace_back([&]() {
+                while (true)
+                {
+                    size_t k = next.fetch_add(1);
+                    if (k >= todo.size())
+                        return;
+                    int idx = todo[k];
+                    std::string tr, e1;
+                    if (googleTranslateChunked(in[idx], tl, tr, e1))
+                    {
+                        out[idx] = tr;
+                        std::lock_guard<std::mutex> lk(g_trMtx);
+                        if (g_trCache.size() >= 1500)
+                            g_trCache.clear();
+                        g_trCache[cacheKey(in[idx])] = tr;
+                    }
+                    else
+                    {
+                        out[idx] = in[idx];
+                        std::lock_guard<std::mutex> lk(errMtx);
+                        if (fails.size() < 3)
+                            fails.push_back(e1);
+                    }
+                }
+            });
+        }
+        for (auto &th : ths)
+            th.join();
+        failed = (int)fails.size();
+        if (!fails.empty())
+            err = fails[0];
+    }
+    ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(
+             std::chrono::steady_clock::now() - t0)
+             .count();
+    if (failed == 0)
+        trStatOk(ms);
+    else
+        trStatFail(err);
+    return out;
+}
+
+// 从 {"texts":["a","b",...]} 里取字符串数组
+static void jsonStringArray(const std::string &body, const char *key,
+                            std::vector<std::string> &out, size_t maxN)
+{
+    std::string k = std::string("\"") + key + "\"";
+    size_t p = body.find(k);
+    if (p == std::string::npos)
+        return;
+    size_t lb = body.find('[', p + k.size());
+    if (lb == std::string::npos)
+        return;
+    size_t i = lb + 1;
+    while (i < body.size() && out.size() < maxN)
+    {
+        while (i < body.size() && (std::isspace((unsigned char)body[i]) || body[i] == ','))
+            i++;
+        if (i >= body.size() || body[i] != '"')
+            return;
+        bool ok = false;
+        size_t end = i;
+        std::string s = jsonStringAt(body, i, ok, end);
+        if (!ok)
+            return;
+        out.push_back(s);
+        i = end + 1;
+    }
+}
+
 // ---- 正文抽取 ----
 struct Block
 {
@@ -3803,7 +4271,8 @@ void handleClient(int clientFd)
     }
 
     // ---- 网页搜索/阅读：接口 ----
-    if (path == "/api/search" || path == "/api/read" || path == "/api/health")
+    if (path == "/api/search" || path == "/api/read" || path == "/api/health" ||
+        path == "/api/translate")
     {
         auto reply = [&](int code, const std::string &b) {
             std::string resp = makeResponse(code, b, "application/json; charset=utf-8");
@@ -3858,6 +4327,60 @@ void handleClient(int clientFd)
                 .count();
         };
 
+        if (path == "/api/translate")
+        {
+            g_inflight--;
+            std::vector<std::string> texts;
+            std::string to = trim(queryParam(req.path, "to"));
+            if (to.empty())
+                to = trim(queryParam(req.path, "tl"));
+            if (to.empty())
+                to = "zh-CN";
+            if (to.size() > 12)
+                to = "zh-CN";
+
+            if (req.method == "POST" && !req.body.empty())
+                jsonStringArray(req.body, "texts", texts, 40);
+            std::string one = trim(queryParam(req.path, "q"));
+            if (texts.empty() && !one.empty())
+                texts.push_back(one);
+            if (texts.empty())
+            {
+                reply(400, "{\"ok\":false,\"error\":\"缺少 texts（POST 传 {\\\"texts\\\":[…]）或 q\"}");
+                return;
+            }
+            size_t total = 0;
+            for (auto &t : texts)
+                total += t.size();
+            if (texts.size() > 40 || total > 12000)
+            {
+                reply(400, "{\"ok\":false,\"error\":\"一次最多 40 段、共 12000 字符\"}");
+                return;
+            }
+
+            std::string err;
+            int failed = 0;
+            long ms = 0;
+            std::vector<std::string> outs = translateMany(texts, to, err, failed, ms);
+            if (failed >= (int)texts.size())
+            {
+                reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(err) + "\"}");
+                return;
+            }
+            std::string b = "{\"ok\":true,\"src\":\"google\",\"to\":\"" + jsonEscape(to) +
+                            "\",\"ms\":" + std::to_string(ms) + ",\"failed\":" +
+                            std::to_string(failed) + ",\"texts\":[";
+            for (size_t i = 0; i < outs.size(); i++)
+            {
+                if (i)
+                    b += ",";
+                b += "\"" + jsonEscape(outs[i]) + "\"";
+            }
+            b += "]}";
+            reply(200, b);
+            return;
+        }
+
         if (path == "/api/health")
         {
             g_inflight--;
@@ -3875,7 +4398,25 @@ void handleClient(int clientFd)
                             ",\"failCount\":" + std::to_string(st.failCount) +
                             ",\"lastQ\":\"" + jsonEscape(st.lastQ) +
                             "\",\"lastErr\":\"" + jsonEscape(st.lastErr) + "\"}," +
-                            "\"cache\":{\"entries\":" + std::to_string(cacheCount()) +
+                            "\"translate\":" + [&]() {
+                                TrStat ts;
+                                int cn = 0;
+                                {
+                                    std::lock_guard<std::mutex> lk(g_trStatMtx);
+                                    ts = g_trStat;
+                                }
+                                {
+                                    std::lock_guard<std::mutex> lk(g_trMtx);
+                                    cn = (int)g_trCache.size();
+                                }
+                                return std::string("{\"okCount\":") + std::to_string(ts.okCount) +
+                                       ",\"failCount\":" + std::to_string(ts.failCount) +
+                                       ",\"lastMs\":" + std::to_string(ts.lastMs) +
+                                       ",\"lastAt\":" + std::to_string(ts.lastAt) +
+                                       ",\"cache\":" + std::to_string(cn) +
+                                       ",\"lastErr\":\"" + jsonEscape(ts.lastErr) + "\"}";
+                            }() +
+                            ",\"cache\":{\"entries\":" + std::to_string(cacheCount()) +
                             ",\"ttl\":" + std::to_string(cacheTtl()) + "}," +
                             "\"uptimeSec\":" + std::to_string((long)(time(nullptr) - g_bootAt)) + "}";
             reply(200, b);

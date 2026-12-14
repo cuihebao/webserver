@@ -53,7 +53,8 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 | `GET /api/search?q=关键词` | 返回 `{ok, source, q, page, ms, cached, more, answer, knowledge, paa, related, items}`；失败 502 带 `error` |
 | `GET /api/read?url=https://…` | 返回 `{ok, thin?, url, host, title, ms, blocks, links, images}`，`t` 为 `h`/`p`/`li`/`q`，正文最多 160 段 |
 | `GET /api/img?url=https://…` | 图片代理，直接返回图片字节（`Content-Type` 为真实格式） |
-| `GET /api/health` | `{ok, serper:{configured,lastMs,lastAt,lastStatus,okCount,failCount,lastQ,lastErr}, cache:{entries,ttl}, uptimeSec}`，排查用 |
+| `POST /api/translate` | 请求体 `{"texts":["…","…"],"to":"zh-CN"}`，返回 `{ok, src, to, ms, failed, texts:[…]}`；也支持 `GET /api/translate?q=一句话`。一次最多 40 段、共 12000 字符 |
+| `GET /api/health` | `{ok, serper:{…}, translate:{okCount,failCount,lastMs,cache,lastErr}, cache:{entries,ttl}, uptimeSec}`，排查用 |
 
 `/api/search` 的可选参数：
 
@@ -67,6 +68,17 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 | `gl` / `hl` | `SEARCH_GL` / `SEARCH_HL` | 本次请求的地区/语言，覆盖环境变量 |
 
 `answer` 是 Serper 的 `answerBox`（`{title,text,url,host}`）；`knowledge` 是 `knowledgeGraph`（`{title,type,text,url,host}`）；`paa` 是「相关问题」`[{q,s,u}]`；`related` 是「相关搜索」字符串数组。没有就返回 `null` / 空数组，前端不会报错。
+
+## 翻译
+
+英文结果可以直接在站内看中文：列表顶部有「译成中文」开关（默认开，记在本机），阅读视图工具栏有「译成中文 / 看原文」按钮。
+
+- 服务端调 Google 的免费 `gtx` 接口（`translate.googleapis.com/translate_a/single`），**不需要 key**；浏览器永远不直连 Google，境外请求都由这台服务器发。已实测 Railway 出口可用。
+- 列表：一次把本页的标题+摘要送去翻（最多 24 段），回来后译文做主行、原文小字保留在下面，命中词仍然高亮。
+- 阅读页：按段翻，每批 16 段并显示进度；翻完可一键切回原文，目录也跟着用译文。
+- 中文段落自动跳过（`mostlyCjk` 判断），不浪费请求；结果按 `语言+原文` 缓存 1500 条，重复查同一页不再打上游。
+- 批量翻译最多 6 路并发；单段超过 1800 字符会按空格切成两半再拼，避免 URL 过长。
+- 部分失败不报错：翻不了的那几段保留原文，响应里 `failed` 给出条数；全失败才返回 502。若遇到 `HTTP 429`，基本是这个出口 IP 被 Google 限流了，`/api/health` 的 `translate.lastErr` 能看到。
 
 ## 页面里有什么
 
@@ -87,6 +99,7 @@ node tools/make_preview.mjs   # 生成 tools/preview.html（数据与同步状�
 - `SEARCH_HL` / `SEARCH_GL`：默认 `en` / `us`；想拿日文日区就 `SEARCH_HL=ja SEARCH_GL=jp`，中文界面用 `SEARCH_HL=zh-CN`。请求级可用 `&hl=&gl=` 覆盖。
 - `SEARCH_CACHE_TTL`：同一组参数（含分页、时间范围、站点）的结果缓存秒数，默认 `300`，最多 256 条，`0` 关闭。
 - `SERPER_URL`：接口地址，默认 `https://google.serper.dev/search`（本地自测可以指到自己搭的桩）。
+- `TR_URL`：翻译接口地址，默认 `https://translate.googleapis.com/translate_a/single`；本地自测同样可以指到桩上。
 - `GW_ALLOW_PRIVATE=1`：仅本地自测用，放开内网/回环地址限制。**线上不要设**，空值不算开启。
 
 ## 额度与缓存
@@ -117,5 +130,6 @@ GW_ALLOW_PRIVATE=1 PORT=8080 SERPER_KEY=dummy SERPER_URL=http://127.0.0.1:18024/
 ## 已知限制
 
 - 需要登录、或者正文完全靠 JS 渲染的站点，抽取出来的段落会很少（返回 `thin:true`）。
+- 翻译走的是 Google 的非官方免费接口，没有 SLA：可能遇到 429 限流，机器翻译也会翻错术语（尤其代码、专有名词）。要稳定/高质量得换成有 key 的官方接口（DeepL、Google Cloud Translation、百度/有道开放平台），代码里换个 `TR_URL` 加请求头即可。
 - Serper 的额度用完会直接 502 并在 `/api/health` 里记 `HTTP 402/403`，不会静默降级。
 - 只抽文本与图片，PDF/视频等非 HTML 内容不在这一套里。
