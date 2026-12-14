@@ -618,11 +618,29 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   .paa p{margin:8px 0 0;font-size:13px;line-height:1.75;color:#4b5563}
   body.dark .paa p{color:#a8b1bf}
   .reader{padding:16px 18px}
-  .rbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;margin-bottom:12px}
+  .rbar{
+    position:sticky;top:0;z-index:20;
+    display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;
+    margin:-16px -18px 14px;padding:10px 18px;
+    background:#fff;border-bottom:1px solid rgba(17,24,39,.07);
+    border-radius:18px 18px 0 0;
+    box-shadow:0 6px 14px -12px rgba(17,24,39,.3);
+  }
+  body.dark .rbar{background:#171b22;border-bottom-color:rgba(255,255,255,.08)}
   .rbar .sp{flex:1}
   .mini{color:#6b7280;text-decoration:none;cursor:pointer;font-size:12px;white-space:nowrap}
   .mini:hover{color:#2563eb}
   body.dark .mini{color:#9ca3af}
+  /* 返回按钮做大：长时间阅读时更容易点中，避免误触浏览器后退 */
+  .mini#back{
+    font-size:15px;font-weight:700;letter-spacing:.02em;
+    padding:10px 18px;border-radius:999px;margin-left:-4px;
+    background:#eef2ff;border:1px solid rgba(37,99,235,.22);color:#1d4ed8;
+    display:inline-flex;align-items:center;gap:6px;
+  }
+  .mini#back:hover{background:#e0e7ff;color:#1e40af;border-color:rgba(37,99,235,.35)}
+  body.dark .mini#back{background:#233046;border-color:rgba(148,163,255,.28);color:#c7d2fe}
+  body.dark .mini#back:hover{background:#2b3b55;color:#dbe4ff}
   .rtitle{font-size:20px;line-height:1.45;margin:0 0 6px}
   body.dark .rtitle{color:#e5e7eb}
   .rmeta{font-size:12px;color:#9ca3af;word-break:break-all;margin-bottom:12px}
@@ -722,7 +740,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
 
   <div class="card reader" id="reader" hidden>
     <div class="rbar">
-      <a class="mini" id="back">← 返回</a>
+      <a class="mini" id="back" title="返回结果列表（Esc）">← 返回列表</a>
       <a class="mini" id="tocBtn" hidden>目录</a>
       <a class="mini" id="fsDown">A−</a>
       <a class="mini" id="fsUp">A+</a>
@@ -769,7 +787,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   var dark = localStorage.getItem(DARK_KEY) === "1";
 
   var curQ = "", curPage = 1, curItems = [], curBlocks = [], curImages = [], curTitle = "",
-      stack = [], busy = false, hasMore = false;
+      stack = [], busy = false, hasMore = false, listScroll = 0;
   var trOn = localStorage.getItem("gw_tr") !== "0";
   var readerZhMap = null, readerZhOn = false, trBusy = false, curPaa = [];
 
@@ -1196,9 +1214,11 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     document.body.removeChild(ta);
   }
 
-  function open(url, q) {
+  // mode: 省略=正常进入（压历史+压栈）；"boot"=深链启动（只压栈）；"replay"=历史回放（都不压）
+  function open(url, q, mode) {
     if (busy) return;
     busy = true;
+    if (stack.length === 0) listScroll = window.scrollY || window.pageYOffset || 0;
     elReader.hidden = false;
     elList.hidden = true;
     elMoreWrap.hidden = true;
@@ -1216,7 +1236,15 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     elReader.scrollIntoView({ behavior: "smooth", block: "start" });
     getJSON("/api/read", { url: url }).then(function (res) {
       if (!res.ok) throw new Error(res.error || "读取失败");
-      stack.push(url);
+      if (mode !== "replay") stack.push(url);
+      // 每进一篇文章压一条历史：浏览器后退 = 回上一层，不会直接弹出搜索页
+      if (mode !== "boot" && mode !== "replay") {
+        var qq = curQ || q || "";
+        try {
+          history.pushState({ rd: 1, u: url, q: qq }, "",
+            "/search?read=" + encodeURIComponent(url) + (qq ? "&q=" + encodeURIComponent(qq) : ""));
+        } catch (e2) {}
+      }
       curBlocks = res.blocks || [];
       curTitle = res.title || res.host || url;
       elT.textContent = curTitle;
@@ -1374,18 +1402,41 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     say("已导出 Markdown");
   });
 
-  elBack.addEventListener("click", function () {
-    if (stack.length > 1) {
+  // 回到列表时恢复阅读前的滚动位置（等一帧，避免列表还没撑开就被截断到 0）
+  function restoreListScroll() {
+    var y = listScroll || 0;
+    requestAnimationFrame(function () {
+      window.scrollTo(0, y);
+      requestAnimationFrame(function () { window.scrollTo(0, y); });
+    });
+  }
+
+  function closeReader(msg) {
+    stack = [];
+    if (curQ) { try { history.replaceState(null, "", "/search?q=" + encodeURIComponent(curQ)); } catch (e) {} }
+    elReader.hidden = true;
+    elList.hidden = false;
+    elMoreWrap.hidden = !hasMore;
+    elRelC.hidden = !(elRel.children.length);
+    restoreListScroll();
+    if (msg) say(msg);
+  }
+
+  // 浏览器后退：人在阅读页时退回上一层/结果列表，不会直接离开搜索页
+  window.addEventListener("popstate", function () {
+    if (!elReader.hidden && stack.length > 1) {
       stack.pop();
-      open(stack[stack.length - 1], curQ);
-    } else {
-      stack = [];
-      elReader.hidden = true;
-      elList.hidden = false;
-      elMoreWrap.hidden = !hasMore;
-      elRelC.hidden = !(elRel.children.length);
-      say("已返回结果列表");
+      open(stack[stack.length - 1], curQ, "replay");
+      return;
     }
+    // 回到列表状态（无论刚才是否在阅读页），避免停在一个空白页
+    closeReader(elReader.hidden ? "" : "已返回结果列表");
+  });
+
+  elBack.addEventListener("click", function () {
+    if (history.state && history.state.rd) { history.back(); return; }
+    if (stack.length > 1) { stack.pop(); open(stack[stack.length - 1], curQ, "replay"); }
+    else closeReader("已返回结果列表");
   });
 
   document.addEventListener("keydown", function (e) {
@@ -1403,8 +1454,19 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   var params = new URLSearchParams(location.search);
   var initRead = params.get("read");
   var init = params.get("q");
-  if (initRead) { open(initRead, init || ""); }
-  else if (init) { elQ.value = init; submit(init); }
+  if (initRead) {
+    open(initRead, init || "", "boot");
+    // 深链直接从文章进来时，顺手把背后的结果列表也查好，返回时不会是空白页
+    if (init) {
+      curQ = init;
+      elQ.value = init;
+      saveHist(init);
+      (function fillList() {
+        if (busy) { setTimeout(fillList, 150); return; }
+        fetchPage(1, false);
+      })();
+    }
+  } else if (init) { elQ.value = init; submit(init); }
 })();
 </script>
 </body>
