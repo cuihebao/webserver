@@ -526,6 +526,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     background:linear-gradient(165deg,#f7f8fc 0%,#eef1f8 55%,#e9edf7 100%);
     -webkit-font-smoothing:antialiased;
   }
+  body.dark{background:#0f1218;color:#e5e7eb}
   .page{max-width:760px;margin:0 auto}
   .hero{text-align:center;margin-bottom:18px}
   .tag{
@@ -535,67 +536,129 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   }
   h1{font-size:clamp(22px,5vw,27px);margin:0 0 8px;letter-spacing:-.01em}
   .lede{margin:0;font-size:13px;line-height:1.7;color:#6b7280}
+  body.dark .lede,body.dark .hint{color:#9ca3af}
   .card{
     background:#fff;border-radius:16px;padding:16px;margin-bottom:14px;
     box-shadow:0 8px 24px rgba(17,24,39,.06);border:1px solid rgba(17,24,39,.04);
   }
+  body.dark .card{background:#171b22;border-color:#232833;box-shadow:none}
   form.bar{display:flex;gap:8px}
-  input[type=search],input[type=password]{
-    flex:1;min-width:0;border:1px solid #e5e7eb;background:#f9fafb;border-radius:11px;
+  input[type=search],input[type=password],input[type=text],select{
+    min-width:0;border:1px solid #e5e7eb;background:#f9fafb;border-radius:11px;
     padding:12px 14px;font-size:15px;color:#111827;outline:none;transition:.15s;
+    font-family:inherit;
   }
-  input:focus{border-color:#2563eb;background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+  input:focus,select:focus{border-color:#2563eb;background:#fff;box-shadow:0 0 0 3px rgba(37,99,235,.1)}
+  body.dark input,body.dark select{background:#11151c;border-color:#2a3140;color:#e5e7eb}
+  #q{flex:1}
   .btn{
     appearance:none;border:0;cursor:pointer;font-size:14px;font-weight:600;padding:12px 20px;
-    border-radius:11px;background:#111827;color:#fff;white-space:nowrap;
+    border-radius:11px;background:#111827;color:#fff;white-space:nowrap;font-family:inherit;
   }
   .btn:hover{opacity:.88}
   .btn:disabled{opacity:.5;cursor:default}
   .btn.ghost{background:#f3f4f6;color:#374151;padding:9px 14px;font-size:13px}
+  body.dark .btn{background:#2563eb}
+  body.dark .btn.ghost{background:#232833;color:#d1d5db}
+  .filters{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+  .filters select{flex:0 0 auto;padding:9px 12px;font-size:13px}
+  .filters input{flex:1;padding:9px 12px;font-size:13px}
   .hint{font-size:12.5px;line-height:1.7;color:#9ca3af;margin-top:10px}
   .hint.bad{color:#b45309}
   .hint b{color:#374151;font-weight:600}
-
+  .hist{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap}
+  .chip{
+    cursor:pointer;font-size:12.5px;padding:6px 11px;border-radius:999px;border:1px solid #e5e7eb;
+    background:#fff;color:#374151;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .chip:hover{border-color:#2563eb;color:#2563eb}
+  body.dark .chip{background:#11151c;border-color:#2a3140;color:#d1d5db}
   .list{margin-bottom:14px}
   .item{
-    background:#fff;border-radius:14px;padding:14px 16px;margin-bottom:10px;cursor:pointer;
-    border:1px solid rgba(17,24,39,.05);box-shadow:0 4px 14px rgba(17,24,39,.04);
-    transition:transform .12s ease,box-shadow .18s ease;
+    background:#fff;border-radius:14px;padding:13px 15px;margin-bottom:10px;cursor:pointer;
+    box-shadow:0 4px 14px rgba(17,24,39,.05);border:1px solid rgba(17,24,39,.04);transition:.15s;
   }
-  .item:hover{transform:translateY(-1px);box-shadow:0 8px 22px rgba(17,24,39,.09)}
-  .item .t{font-size:15.5px;font-weight:600;line-height:1.5;color:#1d4ed8;margin-bottom:5px}
-  .item .u{font-size:12px;color:#16a34a;margin-bottom:7px;word-break:break-all}
-  .item .s{font-size:13.5px;line-height:1.75;color:#4b5563}
-  .empty{text-align:center;color:#9ca3af;font-size:13px;padding:26px 0}
-
-  .reader{padding:18px}
-  .rbar{display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+  .item:hover{box-shadow:0 8px 22px rgba(17,24,39,.09);transform:translateY(-1px)}
+  body.dark .item{background:#171b22;border-color:#232833;box-shadow:none}
+  body.dark .item:hover{background:#1c222b}
+  .item .t{font-size:15.5px;font-weight:600;line-height:1.5;color:#111827;word-break:break-word}
+  .item .u{font-size:12px;color:#9ca3af;margin-top:3px;word-break:break-all}
+  .item .s{font-size:13px;line-height:1.72;color:#4b5563;margin-top:6px}
+  body.dark .item .t{color:#e5e7eb}
+  body.dark .item .s{color:#a8b1bf}
+  .badge{
+    display:inline-block;font-size:11.5px;color:#2563eb;background:rgba(37,99,235,.08);
+    border-radius:6px;padding:2px 7px;margin-bottom:6px;max-width:60%;overflow:hidden;
+    text-overflow:ellipsis;white-space:nowrap;vertical-align:middle;
+  }
+  .acts{float:right;font-size:11.5px}
+  .acts a{color:#9ca3af;text-decoration:none;margin-left:10px}
+  .acts a:hover{color:#2563eb}
+  mark{background:#fef08a;color:inherit;border-radius:3px;padding:0 1px}
+  body.dark mark{background:#a16207;color:#fff}
+  .empty{background:#fff;border-radius:14px;padding:22px;text-align:center;color:#9ca3af;font-size:13.5px}
+  body.dark .empty{background:#171b22}
+  h4{margin:0 0 10px;font-size:13px;color:#6b7280;font-weight:600;letter-spacing:.02em}
+  body.dark h4{color:#9ca3af}
+  .ans{padding:16px 18px}
+  .ans .at{font-size:12px;color:#2563eb;font-weight:600;margin-bottom:6px}
+  .ans .av{font-size:17px;font-weight:600;line-height:1.6;margin-bottom:8px}
+  .ans .ax{font-size:13.5px;line-height:1.75;color:#4b5563}
+  .ans .as{margin-top:10px;font-size:12px}
+  .ans .as a{color:#2563eb;text-decoration:none}
+  body.dark .ans .av{color:#e5e7eb}
+  body.dark .ans .ax{color:#a8b1bf}
+  .paa details{border-top:1px solid #f1f3f6;padding:9px 0}
+  body.dark .paa details{border-color:#232833}
+  .paa details:first-of-type{border-top:0}
+  .paa summary{cursor:pointer;font-size:14px;color:#111827;line-height:1.6}
+  .paa summary:hover{color:#2563eb}
+  body.dark .paa summary{color:#e5e7eb}
+  .paa p{margin:8px 0 0;font-size:13px;line-height:1.75;color:#4b5563}
+  body.dark .paa p{color:#a8b1bf}
+  .reader{padding:16px 18px}
+  .rbar{display:flex;gap:12px;flex-wrap:wrap;align-items:center;font-size:12px;margin-bottom:12px}
   .rbar .sp{flex:1}
-  a.mini{
-    font-size:12.5px;font-weight:600;text-decoration:none;color:#374151;background:#f3f4f6;
-    padding:7px 12px;border-radius:9px;cursor:pointer;border:0;
+  .mini{color:#6b7280;text-decoration:none;cursor:pointer;font-size:12px;white-space:nowrap}
+  .mini:hover{color:#2563eb}
+  body.dark .mini{color:#9ca3af}
+  .rtitle{font-size:20px;line-height:1.45;margin:0 0 6px}
+  body.dark .rtitle{color:#e5e7eb}
+  .rmeta{font-size:12px;color:#9ca3af;word-break:break-all;margin-bottom:12px}
+  .toc{background:#f9fafb;border:1px solid #f1f3f6;border-radius:11px;padding:11px 14px;margin-bottom:14px}
+  body.dark .toc{background:#11151c;border-color:#232833}
+  .toc a{display:block;font-size:13px;line-height:1.9;color:#4b5563;text-decoration:none}
+  .toc a:hover{color:#2563eb}
+  body.dark .toc a{color:#a8b1bf}
+  .toc a.lv2{padding-left:14px;font-size:12.5px;color:#6b7280}
+  .body{font-size:15.5px;line-height:1.85;color:#1f2937}
+  body.dark .body{color:#d5dae2}
+  .body h2,.body h3,.body h4{margin:1.4em 0 .6em;font-size:17px;color:#111827;letter-spacing:-.01em}
+  .body p{margin:0 0 1em}
+  .body li{margin:0 0 .5em;margin-left:1.2em}
+  .body blockquote{
+    margin:0 0 1em;padding:8px 14px;border-left:3px solid #dbe3f1;background:#f8fafc;
+    color:#4b5563;font-size:14px;border-radius:0 8px 8px 0;
   }
-  a.mini:hover{background:#e8eaee}
-  .rtitle{font-size:20px;line-height:1.45;margin:0 0 6px;font-weight:700}
-  .rmeta{font-size:12px;color:#9ca3af;word-break:break-all;margin-bottom:16px}
-  .body p{font-size:15px;line-height:1.9;color:#1f2937;margin:0 0 14px}
-  .body h{display:block;font-size:16.5px;font-weight:700;margin:22px 0 10px;color:#111827}
-  .body li{display:list-item;margin-left:18px;font-size:14.5px;line-height:1.8;color:#374151}
-  .body q,.body blockquote{display:block;margin:0 0 12px;border-left:3px solid #e5e7eb;padding-left:12px;color:#4b5563;font-size:14.5px;line-height:1.8}
-  .links{margin-top:18px;border-top:1px solid #f0f1f4;padding-top:14px}
-  .links h4{font-size:12px;color:#9ca3af;font-weight:600;margin:0 0 10px;letter-spacing:.04em}
-  .links a{display:block;font-size:13px;color:#2563eb;text-decoration:none;padding:6px 0;word-break:break-all}
-  .links a:hover{text-decoration:underline}
-  .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px;margin:0 0 18px}
+  body.dark .body h2,body.dark .body h3,body.dark .body h4{color:#e5e7eb}
+  body.dark .body blockquote{background:#11151c;border-color:#2a3140;color:#a8b1bf}
+  .imgs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;margin:4px 0 18px}
   .imgs figure{margin:0;border-radius:10px;overflow:hidden;background:#f6f7f9;border:1px solid rgba(17,24,39,.05)}
   .imgs img{display:block;width:100%;height:170px;object-fit:contain;background:#fff;cursor:zoom-in}
   .imgs img:hover{opacity:.92}
   .imgs figcaption{font-size:11.5px;color:#9ca3af;padding:6px 8px;line-height:1.5;word-break:break-all}
   .imgtip{font-size:12px;color:#b45309;margin:-8px 0 16px}
+  .links{margin-top:18px;padding-top:14px;border-top:1px solid #f1f3f6}
+  body.dark .links{border-color:#232833}
+  .links a{display:block;font-size:13px;line-height:1.9;color:#4b5563;text-decoration:none}
+  .links a:hover{color:#2563eb}
+  body.dark .links a{color:#a8b1bf}
   .foot{text-align:center;font-size:11.5px;color:#a1a7b3;line-height:1.8;margin-top:6px}
   @media (max-width:420px){
     .card{border-radius:14px;padding:14px}
     .btn{padding:12px 16px;font-size:13px}
+    .item .t{font-size:14.5px}
   }
 </style>
 </head>
@@ -609,9 +672,20 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
 
   <div class="card">
     <form class="bar" id="sf">
-      <input id="q" type="search" placeholder="输入关键词，回车搜索" autocomplete="off" spellcheck="false" autofocus>
+      <input id="q" type="search" placeholder="输入关键词，回车搜索（按 / 快速聚焦）" autocomplete="off" spellcheck="false" autofocus>
       <button class="btn" type="submit" id="go">搜索</button>
     </form>
+    <div class="filters">
+      <select id="tbs" title="时间范围">
+        <option value="">任意时间</option>
+        <option value="d">一天内</option>
+        <option value="w">一周内</option>
+        <option value="m">一月内</option>
+        <option value="y">一年内</option>
+      </select>
+      <input id="site" type="text" placeholder="只看某个站（如 docs.python.org，可留空）" autocomplete="off" spellcheck="false">
+    </div>
+    <div class="hist" id="hist" hidden></div>
     <div class="hint" id="hint">结果点开后在页面内阅读，正文里的链接可以继续点。</div>
   </div>
 
@@ -623,17 +697,40 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     </form>
   </div>
 
+  <div class="card ans" id="ans" hidden></div>
+
+  <div class="card paa" id="paaC" hidden>
+    <h4>相关问题</h4>
+    <div id="paa"></div>
+  </div>
+
   <div class="list" id="list"></div>
+
+  <div id="moreWrap" hidden style="margin:-4px 0 18px;text-align:center">
+    <button class="btn ghost" id="more">加载更多</button>
+  </div>
+
+  <div class="card" id="relC" hidden>
+    <h4>相关搜索</h4>
+    <div class="chips" id="rel"></div>
+  </div>
 
   <div class="card reader" id="reader" hidden>
     <div class="rbar">
       <a class="mini" id="back">← 返回</a>
+      <a class="mini" id="tocBtn" hidden>目录</a>
+      <a class="mini" id="fsDown">A−</a>
+      <a class="mini" id="fsUp">A+</a>
+      <a class="mini" id="darkBtn">夜间</a>
+      <a class="mini" id="copyBtn">复制全文</a>
+      <a class="mini" id="mdBtn">下载 .md</a>
       <a class="mini" id="im">隐藏图片</a>
       <span class="sp"></span>
       <a class="mini" id="raw" target="_blank" rel="noopener noreferrer">原页面 ↗</a>
     </div>
     <h2 class="rtitle" id="rt"></h2>
     <div class="rmeta" id="rm"></div>
+    <div class="toc" id="toc" hidden></div>
     <div class="imgs" id="ri" hidden></div>
     <div class="imgtip" id="ri2" hidden></div>
     <div class="body" id="rb"></div>
@@ -650,15 +747,25 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
   var elQ = $("q"), elHint = $("hint"), elList = $("list"), elReader = $("reader"),
       elT = $("rt"), elM = $("rm"), elB = $("rb"), elL = $("rl"),
       elI = $("ri"), elI2 = $("ri2"), elIm = $("im"),
-      elToken = $("tokenCard"), elTk = $("tk"), elBack = $("back"), elRaw = $("raw");
+      elToken = $("tokenCard"), elTk = $("tk"), elBack = $("back"), elRaw = $("raw"),
+      elTbs = $("tbs"), elSite = $("site"), elHist = $("hist"), elMore = $("more"),
+      elMoreWrap = $("moreWrap"), elAns = $("ans"), elPaaC = $("paaC"), elPaa = $("paa"),
+      elRelC = $("relC"), elRel = $("rel"), elToc = $("toc"), elTocBtn = $("tocBtn"),
+      elDark = $("darkBtn"), elCopy = $("copyBtn"), elMd = $("mdBtn");
 
-  var KEY = "gw_k";
-  var IMG_KEY = "gw_img";
+  var KEY = "gw_k", IMG_KEY = "gw_img", HIST_KEY = "gw_hist", FS_KEY = "gw_fs", DARK_KEY = "gw_dark";
   var token = localStorage.getItem(KEY) || "";
   var showImg = localStorage.getItem(IMG_KEY) !== "0";
-  var curImages = [];
-  var stack = [];
-  var busy = false;
+  var hist = [];
+  try { hist = JSON.parse(localStorage.getItem(HIST_KEY) || "[]") || []; } catch (e) { hist = []; }
+  var fontSize = parseFloat(localStorage.getItem(FS_KEY) || "15.5");
+  var dark = localStorage.getItem(DARK_KEY) === "1";
+
+  var curQ = "", curPage = 1, curItems = [], curBlocks = [], curImages = [], curTitle = "",
+      stack = [], busy = false, hasMore = false;
+
+  if (dark) document.body.classList.add("dark");
+  elB.style.fontSize = fontSize + "px";
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -666,9 +773,26 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     });
   }
 
+  // 命中词高亮：先按原串找出命中位置，再逐段转义，避免实体被二次替换
+  function mark(s, q) {
+    var text = String(s == null ? "" : s);
+    var toks = String(q || "").trim().split(/\s+/).filter(Boolean);
+    if (!toks.length) return esc(text);
+    var re = new RegExp("(" + toks.map(function (x) {
+      return x.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    }).join("|") + ")", "gi");
+    var out = "", last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      out += esc(text.slice(last, m.index)) + "<mark>" + esc(m[0]) + "</mark>";
+      last = m.index + m[0].length;
+      if (m.index === re.lastIndex) re.lastIndex++;
+    }
+    return out + esc(text.slice(last));
+  }
+
   function qs(obj) {
     var parts = [];
-    for (var k in obj) if (obj[k] != null) parts.push(k + "=" + encodeURIComponent(obj[k]));
+    for (var k in obj) if (obj[k] != null && obj[k] !== "") parts.push(k + "=" + encodeURIComponent(obj[k]));
     if (token) parts.push("k=" + encodeURIComponent(token));
     return parts.join("&");
   }
@@ -681,8 +805,11 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
         e.auth = true;
         throw e;
       }
-      if (!r.ok) throw new Error("HTTP " + r.status);
-      return r.json();
+      return r.json().catch(function () { return { ok: false, error: "HTTP " + r.status }; })
+        .then(function (j) {
+          if (!r.ok && j && j.ok !== true) { var e2 = new Error(j.error || ("HTTP " + r.status)); throw e2; }
+          return j;
+        });
     });
   }
 
@@ -691,46 +818,185 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     elHint.className = "hint" + (bad ? " bad" : "");
   }
 
-  function doSearch(q) {
-    if (!q || busy) return;
-    busy = true;
-    $("go").disabled = true;
-    elReader.hidden = true;
-    elList.hidden = false;
-    elList.innerHTML = '<div class="empty">正在搜索…</div>';
-    say("正在通过服务器检索…");
-    getJSON("/api/search", { q: q }).then(function (res) {
-      if (!res.ok) throw new Error(res.error || "搜索失败");
-      render(res);
-      var down = (res.tried || []).filter(function (x) { return !x.ok; }).map(function (x) { return x.name; });
-      var msg = "来自 " + res.source + " · " + res.items.length + " 条结果 · " + res.ms + " ms" + (res.cached ? " · 缓存" : "");
-      if (down.length) msg += "（" + down.join("、") + " 暂不可用，已降级）";
-      say(msg);
-    }).catch(function (e) {
-      if (e.auth) { elList.innerHTML = ""; say("需要访问口令，请在下方输入", true); return; }
-      elList.innerHTML = '<div class="empty">没有结果</div>';
-      say(e.message, true);
-    }).then(function () {
-      busy = false;
-      $("go").disabled = false;
-    });
+  function saveHist(q) {
+    hist = hist.filter(function (x) { return x !== q; });
+    hist.unshift(q);
+    hist = hist.slice(0, 10);
+    try { localStorage.setItem(HIST_KEY, JSON.stringify(hist)); } catch (e) {}
+    renderHist();
   }
 
-  function render(res) {
-    if (!res.items.length) {
+  function renderHist() {
+    if (!hist.length) { elHist.hidden = true; return; }
+    elHist.hidden = false;
+    elHist.innerHTML = "";
+    hist.forEach(function (q) {
+      var c = document.createElement("span");
+      c.className = "chip";
+      c.textContent = q;
+      c.addEventListener("click", function () { elQ.value = q; submit(q); });
+      elHist.appendChild(c);
+    });
+    var clr = document.createElement("span");
+    clr.className = "chip";
+    clr.textContent = "清空";
+    clr.addEventListener("click", function () {
+      hist = [];
+      try { localStorage.setItem(HIST_KEY, "[]"); } catch (e) {}
+      renderHist();
+    });
+    elHist.appendChild(clr);
+  }
+
+  function submit(q) {
+    q = String(q || "").trim();
+    if (!q) return;
+    stack = [];
+    elReader.hidden = true;
+    curQ = q;
+    curPage = 1;
+    curItems = [];
+    elList.hidden = false;
+    elList.innerHTML = '<div class="empty">正在搜索…</div>';
+    elAns.hidden = true; elPaaC.hidden = true; elRelC.hidden = true; elMoreWrap.hidden = true;
+    say("正在通过服务器检索…");
+    try { history.replaceState(null, "", "/search?q=" + encodeURIComponent(q)); } catch (err) {}
+    fetchPage(1, false);
+    saveHist(q);
+  }
+
+  function fetchPage(page, append) {
+    if (busy) return;
+    busy = true;
+    $("go").disabled = true;
+    elMore.disabled = true;
+    getJSON("/api/search", { q: curQ, page: page, n: 10, tbs: elTbs.value, site: elSite.value.trim() })
+      .then(function (res) {
+        curPage = page;
+        var items = res.items || [];
+        curItems = append ? curItems.concat(items) : items;
+        hasMore = !!res.more;
+        renderList(items, append);
+        if (!append) {
+          renderAnswer(res);
+          renderPaa(res);
+          renderRelated(res);
+        }
+        elMoreWrap.hidden = !hasMore;
+        var msg = "来自 " + (res.source || "Serper") + " · 共 " + curItems.length + " 条 · " +
+                  res.ms + " ms" + (res.cached ? " · 缓存" : "");
+        say(msg);
+      })
+      .catch(function (e) {
+        if (e.auth) { elList.innerHTML = ""; say("需要访问口令，请在下方输入", true); return; }
+        if (!append) {
+          elList.innerHTML = '<div class="empty">没有结果</div>';
+          elAns.hidden = true; elPaaC.hidden = true; elRelC.hidden = true;
+        }
+        say(e.message, true);
+        elMoreWrap.hidden = true;
+      })
+      .then(function () {
+        busy = false;
+        $("go").disabled = false;
+        elMore.disabled = false;
+      });
+  }
+
+  function renderList(items, append) {
+    if (!append) elList.innerHTML = "";
+    if (!curItems.length) {
       elList.innerHTML = '<div class="empty">没有搜到结果，换个关键词试试</div>';
       return;
     }
-    elList.innerHTML = "";
-    res.items.forEach(function (it) {
+    items.forEach(function (it) {
       var d = document.createElement("div");
       d.className = "item";
-      d.innerHTML = '<div class="t">' + esc(it.title) + '</div>' +
-                    '<div class="u">' + esc(it.url) + '</div>' +
-                    '<div class="s">' + esc(it.snippet) + '</div>';
-      d.addEventListener("click", function () { open(it.url); });
+      d.innerHTML =
+        '<span class="badge">' + esc(it.host || "") + '</span>' +
+        '<span class="acts"><a href="' + esc(it.url) + '" target="_blank" rel="noopener noreferrer" data-a="raw">原文 ↗</a>' +
+        '<a href="javascript:void(0)" data-a="cp">复制</a></span>' +
+        '<div class="t">' + mark(it.title, curQ) + '</div>' +
+        '<div class="s">' + mark(it.snippet, curQ) + '</div>';
+      d.addEventListener("click", function (e) {
+        var a = e.target.closest("[data-a]");
+        if (a) {
+          if (a.getAttribute("data-a") === "cp") {
+            e.preventDefault();
+            e.stopPropagation();
+            copyText(it.url).then(function () { say("链接已复制：" + it.url); });
+          }
+          return;
+        }
+        open(it.url, curQ);
+      });
       elList.appendChild(d);
     });
+  }
+
+  function renderAnswer(res) {
+    var parts = [];
+    if (res.answer && (res.answer.text || res.answer.title)) {
+      var a = res.answer;
+      parts.push('<div class="at">直接答案' + (a.host ? " · " + esc(a.host) : "") + '</div>' +
+                 (a.title ? '<div class="av">' + mark(a.title, curQ) + '</div>' : '') +
+                 (a.text ? '<div class="ax">' + mark(a.text, curQ) + '</div>' : '') +
+                 (a.url ? '<div class="as"><a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">来源 ↗</a></div>' : ''));
+    }
+    if (res.knowledge && res.knowledge.title) {
+      var k = res.knowledge;
+      parts.push('<div class="at" style="margin-top:' + (parts.length ? "18px" : "0") + '">知识面板' +
+                 (k.type ? " · " + esc(k.type) : "") + '</div>' +
+                 '<div class="av">' + mark(k.title, curQ) + '</div>' +
+                 (k.text ? '<div class="ax">' + mark(k.text, curQ) + '</div>' : '') +
+                 (k.url ? '<div class="as"><a href="' + esc(k.url) + '" target="_blank" rel="noopener noreferrer">' +
+                  esc(k.host || "官网") + ' ↗</a></div>' : ''));
+    }
+    if (!parts.length) { elAns.hidden = true; elAns.innerHTML = ""; return; }
+    elAns.innerHTML = parts.join("");
+    elAns.hidden = false;
+  }
+
+  function renderPaa(res) {
+    var list = res.paa || [];
+    if (!list.length) { elPaaC.hidden = true; return; }
+    elPaa.innerHTML = "";
+    list.forEach(function (p, i) {
+      var d = document.createElement("details");
+      if (i === 0) d.open = true;
+      var s = document.createElement("summary");
+      s.textContent = p.q;
+      d.appendChild(s);
+      if (p.s) {
+        var t = document.createElement("p");
+        t.innerHTML = mark(p.s, curQ);
+        d.appendChild(t);
+      }
+      if (p.u) {
+        var a = document.createElement("a");
+        a.className = "mini";
+        a.href = "javascript:void(0)";
+        a.textContent = "打开阅读 →";
+        a.addEventListener("click", function (e) { e.preventDefault(); open(p.u, curQ); });
+        d.appendChild(a);
+      }
+      elPaa.appendChild(d);
+    });
+    elPaaC.hidden = false;
+  }
+
+  function renderRelated(res) {
+    var list = res.related || [];
+    if (!list.length) { elRelC.hidden = true; return; }
+    elRel.innerHTML = "";
+    list.forEach(function (q) {
+      var c = document.createElement("span");
+      c.className = "chip";
+      c.textContent = q;
+      c.addEventListener("click", function () { elQ.value = q; submit(q); });
+      elRel.appendChild(c);
+    });
+    elRelC.hidden = false;
   }
 
   function renderImages(list) {
@@ -744,7 +1010,6 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       elI.hidden = true;
       return;
     }
-    var alive = 0;
     curImages.forEach(function (it) {
       var f = document.createElement("figure");
       var img = document.createElement("img");
@@ -752,9 +1017,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       img.decoding = "async";
       img.alt = it.a || "";
       img.src = "/api/img?" + qs({ url: it.s });
-      // 点开仍走代理，避免原图 CDN 在国内打不开
       img.addEventListener("click", function () { window.open(img.src, "_blank", "noopener"); });
-      img.addEventListener("load", function () { alive++; elI.hidden = false; });
       img.addEventListener("error", function () {
         f.remove();
         if (!elI.querySelector("img")) {
@@ -771,15 +1034,60 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
       }
       elI.appendChild(f);
     });
-    // 先显示容器再加载：display:none 里的 img 不会触发 load，会一直空着
     elI.hidden = false;
   }
 
-  function open(url) {
+  function renderToc() {
+    var hs = [];
+    curBlocks.forEach(function (b, idx) {
+      if (b.t === "h") hs.push({ i: idx, n: b.n, lv: b.n.length <= 24 ? 1 : 2 });
+    });
+    if (hs.length < 2) { elTocBtn.hidden = true; elToc.hidden = true; elToc.innerHTML = ""; return; }
+    elTocBtn.hidden = false;
+    elToc.innerHTML = "";
+    hs.forEach(function (h) {
+      var a = document.createElement("a");
+      if (h.lv === 2) a.className = "lv2";
+      a.textContent = h.n;
+      a.href = "javascript:void(0)";
+      a.addEventListener("click", function () {
+        var el = document.getElementById("b" + h.i);
+        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      });
+      elToc.appendChild(a);
+    });
+  }
+
+  function readerText() {
+    return curBlocks.map(function (b) {
+      var lead = b.t === "li" ? "- " : (b.t === "q" ? "> " : "");
+      return lead + b.n;
+    }).join("\n\n");
+  }
+
+  function copyText(t) {
+    if (navigator.clipboard && navigator.clipboard.writeText)
+      return navigator.clipboard.writeText(t).catch(function () { return copyFallback(t); });
+    return Promise.resolve(copyFallback(t));
+  }
+  function copyFallback(t) {
+    var ta = document.createElement("textarea");
+    ta.value = t;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand("copy"); } catch (e) {}
+    document.body.removeChild(ta);
+  }
+
+  function open(url, q) {
     if (busy) return;
     busy = true;
     elReader.hidden = false;
     elList.hidden = true;
+    elMoreWrap.hidden = true;
+    elRelC.hidden = true;
     elT.textContent = "正在读取…";
     elM.textContent = url;
     elB.innerHTML = "";
@@ -787,23 +1095,30 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     elI.innerHTML = "";
     elI.hidden = true;
     elI2.hidden = true;
+    elToc.hidden = true;
+    elTocBtn.hidden = true;
     elRaw.href = url;
     elReader.scrollIntoView({ behavior: "smooth", block: "start" });
     getJSON("/api/read", { url: url }).then(function (res) {
       if (!res.ok) throw new Error(res.error || "读取失败");
       stack.push(url);
-      elT.textContent = res.title || res.host || url;
+      curBlocks = res.blocks || [];
+      curTitle = res.title || res.host || url;
+      elT.textContent = curTitle;
       elM.textContent = res.url;
       elRaw.href = res.url;
       elB.innerHTML = "";
-      res.blocks.forEach(function (b) {
-        var el = document.createElement(b.t === "h" ? "h" : (b.t === "li" ? "li" : (b.t === "q" ? "blockquote" : "p")));
-        el.textContent = b.n;
+      curBlocks.forEach(function (b, idx) {
+        var tag = b.t === "h" ? "h2" : (b.t === "li" ? "li" : (b.t === "q" ? "blockquote" : "p"));
+        var el = document.createElement(tag);
+        el.id = "b" + idx;
+        el.innerHTML = mark(b.n, q || curQ);
         elB.appendChild(el);
       });
-      if (!res.blocks.length) {
+      if (!curBlocks.length) {
         elB.innerHTML = '<p>这个页面没有抽取到可读正文（可能是脚本渲染、需要登录，或内容在图片里）。</p>';
       }
+      renderToc();
       renderImages(res.images || []);
       if (res.links && res.links.length) {
         elL.hidden = false;
@@ -812,13 +1127,13 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
           var a = document.createElement("a");
           a.textContent = l.t;
           a.href = "javascript:void(0)";
-          a.addEventListener("click", function () { open(l.u); });
+          a.addEventListener("click", function () { open(l.u, q || curQ); });
           elL.appendChild(a);
         });
       } else {
         elL.hidden = true;
       }
-      say("已读取 " + (res.blocks.length) + " 段正文" +
+      say("已读取 " + curBlocks.length + " 段正文" +
           ((res.images && res.images.length) ? " · " + res.images.length + " 张图" : "") +
           " · " + res.ms + " ms");
     }).catch(function (e) {
@@ -831,12 +1146,7 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
 
   $("sf").addEventListener("submit", function (e) {
     e.preventDefault();
-    stack = [];
-    elReader.hidden = true;
-    var q = elQ.value.trim();
-    if (!q) return;
-    try { history.replaceState(null, "", "/search?q=" + encodeURIComponent(q)); } catch (err) {}
-    doSearch(q);
+    submit(elQ.value);
   });
 
   $("tf").addEventListener("submit", function (e) {
@@ -844,9 +1154,15 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     token = elTk.value.trim();
     localStorage.setItem(KEY, token);
     elToken.hidden = true;
-    var q = elQ.value.trim();
-    if (q) doSearch(q);
+    if (curQ) submit(curQ);
   });
+
+  elTbs.addEventListener("change", function () { if (curQ) submit(curQ); });
+  elSite.addEventListener("keydown", function (e) {
+    if (e.key === "Enter") { e.preventDefault(); if (curQ || elQ.value.trim()) submit(elQ.value); }
+  });
+
+  elMore.addEventListener("click", function () { fetchPage(curPage + 1, true); });
 
   elIm.addEventListener("click", function () {
     showImg = !showImg;
@@ -854,23 +1170,79 @@ static const char *SEARCH_PAGE_HTML = R"SPAGE(<!DOCTYPE html>
     renderImages(curImages);
   });
 
+  elTocBtn.addEventListener("click", function () { elToc.hidden = !elToc.hidden; });
+
+  elDark.addEventListener("click", function () {
+    dark = !dark;
+    document.body.classList.toggle("dark", dark);
+    localStorage.setItem(DARK_KEY, dark ? "1" : "0");
+  });
+
+  function setFs(delta) {
+    fontSize = Math.min(22, Math.max(13, Math.round((fontSize + delta) * 10) / 10));
+    elB.style.fontSize = fontSize + "px";
+    localStorage.setItem(FS_KEY, String(fontSize));
+    say("正文字号 " + fontSize + "px");
+  }
+  $("fsUp").addEventListener("click", function () { setFs(1); });
+  $("fsDown").addEventListener("click", function () { setFs(-1); });
+
+  elCopy.addEventListener("click", function () {
+    if (!curBlocks.length) return;
+    copyText(curTitle + "\n" + elRaw.href + "\n\n" + readerText())
+      .then(function () { say("已复制全文（" + curBlocks.length + " 段）"); });
+  });
+
+  elMd.addEventListener("click", function () {
+    if (!curBlocks.length) return;
+    var md = "# " + curTitle + "\n\n> " + elRaw.href + "\n\n" +
+      curBlocks.map(function (b) {
+        if (b.t === "h") return "## " + b.n;
+        if (b.t === "li") return "- " + b.n;
+        if (b.t === "q") return "> " + b.n;
+        return b.n;
+      }).join("\n\n");
+    var blob = new Blob([md], { type: "text/markdown;charset=utf-8" });
+    var a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = (curTitle || "page").replace(/[\\/:*?"<>|]+/g, "_").slice(0, 80) + ".md";
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    say("已导出 Markdown");
+  });
+
   elBack.addEventListener("click", function () {
     if (stack.length > 1) {
       stack.pop();
-      open(stack[stack.length - 1]);
+      open(stack[stack.length - 1], curQ);
     } else {
       stack = [];
       elReader.hidden = true;
       elList.hidden = false;
+      elMoreWrap.hidden = !hasMore;
+      elRelC.hidden = !(elRel.children.length);
       say("已返回结果列表");
     }
   });
 
+  document.addEventListener("keydown", function (e) {
+    var tag = (e.target.tagName || "").toLowerCase();
+    var typing = tag === "input" || tag === "textarea" || tag === "select";
+    if (e.key === "/" && !typing) { e.preventDefault(); elQ.focus(); elQ.select(); }
+    else if (e.key === "Escape") {
+      if (typing) { elQ.blur(); }
+      else if (!elReader.hidden) { elBack.click(); }
+    }
+  });
+
+  renderHist();
+
   var params = new URLSearchParams(location.search);
   var initRead = params.get("read");
   var init = params.get("q");
-  if (initRead) { open(initRead); }
-  else if (init) { elQ.value = init; doSearch(init); }
+  if (initRead) { open(initRead, init || ""); }
+  else if (init) { elQ.value = init; submit(init); }
 })();
 </script>
 </body>
@@ -2108,261 +2480,6 @@ struct SearchItem
     std::string title, url, snippet, host;
 };
 
-static std::string ddgRealUrl(const std::string &href)
-{
-    std::string h = href;
-    if (h.rfind("//", 0) == 0)
-        h = "https:" + h;
-    size_t p = h.find("uddg=");
-    if (p != std::string::npos)
-    {
-        size_t s = p + 5;
-        size_t e = h.find('&', s);
-        if (e == std::string::npos)
-            e = h.size();
-        return urlDecode(h.substr(s, e - s));
-    }
-    return h;
-}
-
-static void parseDdg(const std::string &h, std::vector<SearchItem> &out)
-{
-    size_t p = 0;
-    while ((p = h.find("result__a", p)) != std::string::npos)
-    {
-        size_t tagStart = h.rfind('<', p);
-        size_t tagEnd = h.find('>', p);
-        if (tagStart == std::string::npos || tagEnd == std::string::npos)
-            break;
-        std::string tag = h.substr(tagStart, tagEnd - tagStart + 1);
-        std::string href = attrOf(tag, "href");
-        size_t aEnd = h.find("</a>", tagEnd);
-        if (aEnd == std::string::npos)
-            break;
-        std::string title = stripTags(h.substr(tagEnd + 1, aEnd - tagEnd - 1));
-
-        std::string snippet;
-        size_t sp = h.find("result__snippet", aEnd);
-        if (sp != std::string::npos && sp - aEnd < 2000)
-        {
-            size_t gt = h.find('>', sp);
-            size_t se = (gt == std::string::npos) ? std::string::npos : h.find("</a>", gt);
-            if (gt != std::string::npos && se != std::string::npos && se - gt < 6000)
-                snippet = stripTags(h.substr(gt + 1, se - gt - 1));
-        }
-
-        std::string url = ddgRealUrl(href);
-        if (!url.empty() && !title.empty() && url.rfind("http", 0) == 0)
-        {
-            SearchItem it;
-            it.title = title;
-            it.url = url;
-            it.snippet = snippet;
-            it.host = hostOf(url);
-            out.push_back(it);
-        }
-        p = aEnd + 4;
-    }
-}
-
-static void parseBing(const std::string &h, std::vector<SearchItem> &out)
-{
-    size_t p = 0;
-    while ((p = h.find("b_algo", p)) != std::string::npos)
-    {
-        size_t next = h.find("b_algo", p + 6);
-        size_t segEnd = (next == std::string::npos) ? h.size() : next;
-        std::string seg = h.substr(p, segEnd - p);
-
-        size_t h2 = seg.find("<h2");
-        if (h2 == std::string::npos) { p = segEnd; continue; }
-        size_t a = seg.find("<a", h2);
-        if (a == std::string::npos) { p = segEnd; continue; }
-        size_t aGt = seg.find('>', a);
-        size_t aEnd = seg.find("</a>", aGt);
-        if (aGt == std::string::npos || aEnd == std::string::npos) { p = segEnd; continue; }
-
-        std::string href = attrOf(seg.substr(a, aGt - a + 1), "href");
-        std::string title = stripTags(seg.substr(aGt + 1, aEnd - aGt - 1));
-
-        // Bing 会把外链包成 bing.com/ck/a?...&u=a1<base64url>
-        if (href.find("bing.com/ck/a") != std::string::npos)
-        {
-            size_t u = href.find("u=a1");
-            if (u != std::string::npos)
-            {
-                size_t e = href.find('&', u);
-                if (e == std::string::npos)
-                    e = href.size();
-                std::string dec = base64UrlDecode(href.substr(u + 4, e - u - 4));
-                if (dec.rfind("http", 0) == 0)
-                    href = dec;
-            }
-        }
-
-        // 摘要：Bing 的版式会变，先找 <p>，再退回整段纯文本
-        std::string rest = seg.substr(aEnd + 4);
-        size_t ct = rest.find("<cite");
-        if (ct != std::string::npos)
-        {
-            size_t ce = rest.find("</cite>", ct);
-            if (ce != std::string::npos)
-                rest.erase(ct, ce - ct + 7);
-        }
-        std::string snippet;
-        size_t pp = rest.find("<p");
-        if (pp != std::string::npos)
-        {
-            size_t pg = rest.find('>', pp);
-            size_t pe = rest.find("</p>", pg == std::string::npos ? pp : pg);
-            if (pg != std::string::npos && pe != std::string::npos)
-                snippet = stripTags(rest.substr(pg + 1, pe - pg - 1));
-        }
-        if (snippet.size() < 20)
-        {
-            std::string t = stripTags(rest);
-            if (t.size() >= 20)
-                snippet = t.substr(0, 300);
-        }
-
-        if (!href.empty() && !title.empty() && href.rfind("http", 0) == 0)
-        {
-            SearchItem it;
-            it.title = title;
-            it.url = href;
-            it.snippet = snippet;
-            it.host = hostOf(href);
-            out.push_back(it);
-        }
-        p = segEnd;
-    }
-}
-
-// Google 把外链包成 /url?q=<enc>&sa=U...，这里剥出真实地址
-static std::string googleRealUrl(const std::string &href)
-{
-    std::string h = href;
-    if (h.rfind("//", 0) == 0)
-        h = "https:" + h;
-    if (h.find("/url?") != std::string::npos)
-    {
-        size_t p = h.find("q=");
-        if (p != std::string::npos)
-        {
-            size_t s = p + 2;
-            size_t e = h.find('&', s);
-            if (e == std::string::npos)
-                e = h.size();
-            std::string q = urlDecode(h.substr(s, e - s));
-            if (q.rfind("http", 0) == 0)
-                return q;
-        }
-    }
-    return h;
-}
-
-static void parseGoogle(const std::string &h, std::vector<SearchItem> &out)
-{
-    size_t p = 0;
-    while ((p = h.find("<h3", p)) != std::string::npos && out.size() < 30)
-    {
-        size_t h3gt = h.find('>', p);
-        size_t h3end = (h3gt == std::string::npos) ? std::string::npos : h.find("</h3>", h3gt);
-        if (h3gt == std::string::npos || h3end == std::string::npos)
-            break;
-
-        std::string title = stripTags(h.substr(h3gt + 1, h3end - h3gt - 1));
-
-        // 链接：基本版在 <h3> 里（<h3><a href="/url?...">），新版是 <a> 包住 <h3>
-        size_t link = std::string::npos;
-        size_t inH3 = h.find("/url?", h3gt);
-        if (inH3 != std::string::npos && inH3 < h3end)
-            link = inH3;
-        else
-        {
-            size_t from = (p > 300) ? p - 300 : 0;
-            size_t back = h.find("/url?", from);
-            if (back != std::string::npos && back < h3gt)
-            {
-                // 往回找到的 <a> 必须到 <h3> 之后才闭合，否则是上一条结果的链接
-                size_t aOpen = h.rfind("<a", back);
-                size_t aClose = (aOpen == std::string::npos) ? std::string::npos : h.find("</a>", aOpen);
-                if (aOpen != std::string::npos && (aClose == std::string::npos || aClose > p))
-                    link = back;
-            }
-        }
-        p = h3end + 5;
-        if (link == std::string::npos || title.empty())
-            continue;
-
-        std::string href;
-        size_t a = h.rfind("<a", link);
-        if (a != std::string::npos && link - a < 400)
-        {
-            size_t agt = h.find('>', a);
-            if (agt != std::string::npos)
-                href = attrOf(h.substr(a, agt - a + 1), "href");
-        }
-        if (href.empty())
-            continue;
-
-        std::string url = googleRealUrl(href);
-        std::string host = hostOf(url);
-        if (url.rfind("http", 0) != 0 || host.empty())
-            continue;
-        // 站内跳转、缓存、图片代理都不算结果
-        if (host.find("google") != std::string::npos || host.find("gstatic") != std::string::npos ||
-            host.find("googleusercontent") != std::string::npos)
-            continue;
-
-        // 摘要：优先带 VwiC3b / class="st" 的块，否则退回 h3 之后的一段纯文本
-        // 窗口截到下一个 <h3 为止，避免把后面几条结果的文字吞进来
-        size_t winEnd = h.size();
-        size_t nextH3 = h.find("<h3", h3end);
-        if (nextH3 != std::string::npos && nextH3 - h3end < 2400)
-            winEnd = nextH3;
-        std::string rest = h.substr(h3end, std::min<size_t>(2400, winEnd - h3end));
-        {
-            size_t ct = rest.find("<cite");
-            if (ct != std::string::npos)
-            {
-                size_t ce = rest.find("</cite>", ct);
-                if (ce != std::string::npos)
-                    rest.erase(ct, ce - ct + 7);
-            }
-        }
-        std::string snippet;
-        for (const char *mark : {"VwiC3b", "class=\"st\"", "class=\"s\""})
-        {
-            size_t m = rest.find(mark);
-            if (m == std::string::npos)
-                continue;
-            size_t gt = rest.find('>', m);
-            if (gt == std::string::npos)
-                continue;
-            std::string t = stripTags(rest.substr(gt + 1, 900));
-            if (t.size() >= 20)
-            {
-                snippet = (t.size() > 320) ? t.substr(0, 320) : t;
-                break;
-            }
-        }
-        if (snippet.size() < 20)
-        {
-            std::string t = stripTags(rest.substr(0, 600));
-            if (t.size() >= 20)
-                snippet = (t.size() > 320) ? t.substr(0, 320) : t;
-        }
-
-        SearchItem it;
-        it.title = title;
-        it.url = url;
-        it.snippet = snippet;
-        it.host = host;
-        out.push_back(it);
-    }
-}
-
 // Serper.dev / SerpAPI 这类 Google 结果代理返回的是 JSON
 static std::string jsonStrField(const std::string &obj, const char *key)
 {
@@ -2476,6 +2593,66 @@ static void eachArrayObject(const std::string &body, size_t from,
     }
 }
 
+// 正文里的链接也可能是 DDG 的跳转地址，解开再交给前端
+static std::string ddgRealUrl(const std::string &href)
+{
+    std::string h = href;
+    if (h.rfind("//", 0) == 0)
+        h = "https:" + h;
+    size_t p = h.find("uddg=");
+    if (p != std::string::npos)
+    {
+        size_t s = p + 5;
+        size_t e = h.find('&', s);
+        if (e == std::string::npos)
+            e = h.size();
+        return urlDecode(h.substr(s, e - s));
+    }
+    return h;
+}
+
+// ---- JSON 对象定位（Serper 的 answerBox / knowledgeGraph 是顶层对象）----
+static std::string jsonObjectAt(const std::string &b, size_t start)
+{
+    if (start >= b.size() || b[start] != '{')
+        return "";
+    int depth = 0;
+    bool inStr = false;
+    for (size_t j = start; j < b.size(); j++)
+    {
+        char c = b[j];
+        if (inStr)
+        {
+            if (c == '\\') { j++; continue; }
+            if (c == '"') inStr = false;
+            continue;
+        }
+        if (c == '"') { inStr = true; continue; }
+        if (c == '{') depth++;
+        else if (c == '}')
+        {
+            depth--;
+            if (depth == 0)
+                return b.substr(start, j - start + 1);
+        }
+    }
+    return "";
+}
+
+// "\"key\": { ... }" → 那个对象的原文
+static std::string jsonObjField(const std::string &b, const char *key)
+{
+    std::string k = std::string("\"") + key + "\"";
+    size_t p = b.find(k);
+    if (p == std::string::npos)
+        return "";
+    size_t lb = b.find('{', p + k.size());
+    if (lb == std::string::npos)
+        return "";
+    return jsonObjectAt(b, lb);
+}
+
+// Serper 的 organic 数组
 static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
 {
     size_t arr = body.find("\"organic\"");
@@ -2491,31 +2668,6 @@ static void parseSerper(const std::string &body, std::vector<SearchItem> &out)
             it.url = link;
             it.snippet = jsonStrField(obj, "snippet");
             it.host = hostOf(link);
-            out.push_back(it);
-        }
-        return out.size() < 20;
-    });
-}
-
-// Brave Search API：{"web":{"results":[{"title","url","description"(带 <strong>),...}]}}
-static void parseBrave(const std::string &body, std::vector<SearchItem> &out)
-{
-    size_t web = body.find("\"web\"");
-    if (web == std::string::npos)
-        return;
-    size_t arr = body.find("\"results\"", web);
-    if (arr == std::string::npos)
-        return;
-    eachArrayObject(body, arr, [&out](const std::string &obj) {
-        std::string title = stripTags(jsonStrField(obj, "title"));
-        std::string url = jsonStrField(obj, "url");
-        if (!title.empty() && url.rfind("http", 0) == 0)
-        {
-            SearchItem it;
-            it.title = title;
-            it.url = url;
-            it.snippet = stripTags(jsonStrField(obj, "description"));
-            it.host = hostOf(url);
             out.push_back(it);
         }
         return out.size() < 20;
@@ -2653,67 +2805,88 @@ static void cleanResults(std::vector<SearchItem> &v)
     v.swap(o);
 }
 
-// ---- 源的冷却（熔断）：被拦的源一段时间内直接跳过，不再每个请求都先撞一遍 ----
-// blocked=true（验证码/JS 墙/403/429/页面改版）按 SEARCH_COOLDOWN 秒（默认 600）；
-// blocked=false（超时、5xx 这类临时问题）最多 30 秒。SEARCH_COOLDOWN=0 关闭冷却。
-struct SrcCool
+// ---- 结果集 ----
+struct PaaItem
 {
-    time_t until = 0;
-    std::string why;
+    std::string q, s, u;
 };
-static std::mutex g_srcMtx;
-static std::map<std::string, SrcCool> g_srcCool;
+struct SearchOut
+{
+    bool ok = false, cached = false, more = false;
+    std::string source = "Google (Serper)";
+    std::string err;
+    int page = 1, num = 10;
+    long ms = 0;
+    std::vector<SearchItem> items;
+    std::vector<std::string> related;
+    std::vector<PaaItem> paa;
+    std::string answerTitle, answerText, answerUrl, answerHost;
+    std::string kgTitle, kgType, kgText, kgUrl, kgHost;
+};
+static time_t g_bootAt = time(nullptr);
 
-static long cooldownSecs(bool blocked)
+// answerBox / knowledgeGraph / peopleAlsoAsk / relatedSearches：Serper 一起返回，别丢
+static void serperExtras(const std::string &body, SearchOut &o)
 {
-    long base = std::atol(envOr("SEARCH_COOLDOWN", "600"));
-    if (base < 0)
-        base = 0;
-    return blocked ? base : std::min<long>(base, 30);
-}
-static bool srcCooling(const std::string &name, std::string &why, long &left)
-{
-    std::lock_guard<std::mutex> lk(g_srcMtx);
-    auto it = g_srcCool.find(name);
-    if (it == g_srcCool.end())
-        return false;
-    long l = (long)(it->second.until - time(nullptr));
-    if (l <= 0)
+    std::string ab = jsonObjField(body, "answerBox");
+    if (!ab.empty())
     {
-        g_srcCool.erase(it);
-        return false;
+        o.answerText = jsonStrField(ab, "answer");
+        if (o.answerText.empty())
+            o.answerText = jsonStrField(ab, "snippet");
+        o.answerTitle = jsonStrField(ab, "title");
+        o.answerUrl = jsonStrField(ab, "link");
+        if (!o.answerUrl.empty())
+            o.answerHost = hostOf(o.answerUrl);
     }
-    why = it->second.why;
-    left = l;
-    return true;
-}
-static void srcCoolDown(const std::string &name, const std::string &why, bool blocked)
-{
-    long s = cooldownSecs(blocked);
-    if (s <= 0)
-        return;
-    std::lock_guard<std::mutex> lk(g_srcMtx);
-    g_srcCool[name] = SrcCool{time(nullptr) + s, why};
-}
-static void srcRecovered(const std::string &name)
-{
-    std::lock_guard<std::mutex> lk(g_srcMtx);
-    g_srcCool.erase(name);
+    std::string kg = jsonObjField(body, "knowledgeGraph");
+    if (!kg.empty())
+    {
+        o.kgTitle = jsonStrField(kg, "title");
+        o.kgType = jsonStrField(kg, "type");
+        o.kgText = jsonStrField(kg, "description");
+        o.kgUrl = jsonStrField(kg, "website");
+        if (!o.kgUrl.empty())
+            o.kgHost = hostOf(o.kgUrl);
+    }
+    size_t pp = body.find("\"peopleAlsoAsk\"");
+    if (pp != std::string::npos)
+        eachArrayObject(body, pp, [&o](const std::string &obj) {
+            PaaItem p;
+            p.q = jsonStrField(obj, "question");
+            p.s = jsonStrField(obj, "snippet");
+            p.u = jsonStrField(obj, "link");
+            if (!p.q.empty())
+                o.paa.push_back(p);
+            return o.paa.size() < 6;
+        });
+    size_t rp = body.find("\"relatedSearches\"");
+    if (rp != std::string::npos)
+        eachArrayObject(body, rp, [&o](const std::string &obj) {
+            std::string rq = jsonStrField(obj, "query");
+            if (!rq.empty())
+                o.related.push_back(rq);
+            return o.related.size() < 10;
+        });
 }
 
-// ---- 搜索结果缓存：同一关键词 SEARCH_CACHE_TTL 秒（默认 300）内不重复打上游 ----
+// ---- 缓存：同一组参数 SEARCH_CACHE_TTL 秒（默认 300）内不重复打 Serper ----
 struct CacheEnt
 {
     time_t at = 0;
-    std::string source;
-    std::vector<SearchItem> items;
+    SearchOut out;
 };
 static std::mutex g_cacheMtx;
 static std::map<std::string, CacheEnt> g_searchCache;
 
-static bool cacheGet(const std::string &key, CacheEnt &out)
+static long cacheTtl()
 {
     long ttl = std::atol(envOr("SEARCH_CACHE_TTL", "300"));
+    return ttl < 0 ? 0 : ttl;
+}
+static bool cacheGet(const std::string &key, SearchOut &out)
+{
+    long ttl = cacheTtl();
     if (ttl <= 0)
         return false;
     std::lock_guard<std::mutex> lk(g_cacheMtx);
@@ -2725,13 +2898,12 @@ static bool cacheGet(const std::string &key, CacheEnt &out)
         g_searchCache.erase(it);
         return false;
     }
-    out = it->second;
+    out = it->second.out;
     return true;
 }
-static void cachePut(const std::string &key, const std::string &source,
-                     const std::vector<SearchItem> &items)
+static void cachePut(const std::string &key, const SearchOut &o)
 {
-    if (std::atol(envOr("SEARCH_CACHE_TTL", "300")) <= 0)
+    if (cacheTtl() <= 0)
         return;
     std::lock_guard<std::mutex> lk(g_cacheMtx);
     if (g_searchCache.size() >= 256)
@@ -2744,304 +2916,159 @@ static void cachePut(const std::string &key, const std::string &source,
     }
     CacheEnt e;
     e.at = time(nullptr);
-    e.source = source;
-    e.items = items;
+    e.out = o;
     g_searchCache[key] = e;
 }
-
-// 每个源这次的尝试结果，随接口一起返回，前端据此提示“X 不可用，已降级到 Y”
-struct SrcTry
+static int cacheCount()
 {
-    std::string name;
-    bool ok;
-    std::string note;
-};
-
-// 抓到的页面里一条结果都没解析出来时，判断到底是「真没结果」还是「被拦了」
-// 只在解析失败后才看这些特征词，避免结果摘要里恰好出现 "unusual traffic" 之类被误判
-enum SrcKind { K_DDG, K_BING, K_GOOGLE, K_SERPER, K_BRAVE };
-static void diagnoseEmpty(SrcKind kind, const std::string &lowBody, const std::string &finalUrl,
-                          std::string &reason, bool &genuineEmpty)
-{
-    genuineEmpty = false;
-    auto has = [&lowBody](const char *s) { return lowBody.find(s) != std::string::npos; };
-    if (kind == K_GOOGLE)
-    {
-        if (has("consent.google"))
-            reason = "返回了 Cookie 同意页（欧盟出口常见）";
-        else if (has("enablejs") || has("turn on javascript"))
-            reason = "要求 JavaScript：Google 自 2025-01 起不再给纯 HTTP 请求返回结果，直连抓不到，请改用 serper/brave，或把 SEARCH_GOOGLE 指向带渲染的服务";
-        else if (has("unusual traffic") || has("/sorry/"))
-            reason = "触发人机验证，这个出口 IP 被风控了";
-        else if (has("did not match any documents") || has("没有找到和您的查询"))
-        {
-            reason = "没有结果";
-            genuineEmpty = true;
-        }
-        else
-            reason = "页面结构可能已变，解析器没找到结果";
-        return;
-    }
-    if (kind == K_BING)
-    {
-        if (hostOf(finalUrl) == "cn.bing.com")
-            reason = "被重定向到国内版 Bing（出口 IP 可能在境内，结果不是境外的）";
-        else if (has("captcha") || has("/challenge") || has("unusual traffic") || has("verify you are a human"))
-            reason = "返回了验证页，这个出口 IP 被风控了";
-        else if (has("b_no") || has("there are no results for") || has("没有找到结果"))
-        {
-            reason = "没有结果";
-            genuineEmpty = true;
-        }
-        else
-            reason = "页面结构可能已变，解析器没找到结果";
-        return;
-    }
-    if (kind == K_DDG)
-    {
-        if (has("anomaly") || has("bots use duckduckgo"))
-            reason = "返回了人机验证，这个出口 IP 被风控了";
-        else if (has("no-results") || has("no results."))
-        {
-            reason = "没有结果";
-            genuineEmpty = true;
-        }
-        else
-            reason = "页面结构可能已变，解析器没找到结果";
-        return;
-    }
-    reason = "没有解析到结果";
+    std::lock_guard<std::mutex> lk(g_cacheMtx);
+    return (int)g_searchCache.size();
 }
 
-// 依次尝试搜索源（顺序由 SEARCH_SOURCES 决定），返回实际使用的源名称
-// trace：每个源这次的结果（含因冷却被跳过的）；cached：这次是否命中缓存
-static std::string doSearch(const std::string &q, std::vector<SearchItem> &out, std::string &err,
-                            std::vector<SrcTry> *trace = nullptr, bool *cached = nullptr)
+// ---- 调用统计：给 /api/health 看，排查时不用翻整个 JSON ----
+struct SerperStat
 {
-    std::string hl = searchHl(), gl = searchGl();
-    std::string acceptLang = acceptLangFor(hl, gl);
-    std::string locale = localeFull(hl, gl);
-    // 带 key 的源（serper/brave）没填 key 会被自动略过，所以没配 key 时实际顺序就是 ddg,bing
-    std::string srcs = envOr("SEARCH_SOURCES", "serper,brave,ddg,bing");
-    std::string eq = urlEncode(q);
+    long lastMs = 0;
+    long long lastAt = 0;
+    long lastStatus = 0;
+    int okCount = 0, failCount = 0;
+    std::string lastErr, lastQ;
+};
+static std::mutex g_statMtx;
+static SerperStat g_stat;
 
-    if (cached)
-        *cached = false;
-    std::string ckey = toLowerStr(q) + "|" + hl + "|" + gl + "|" + srcs;
+static void statOk(long ms, long status, const std::string &q)
+{
+    std::lock_guard<std::mutex> lk(g_statMtx);
+    g_stat.lastMs = ms;
+    g_stat.lastAt = (long long)time(nullptr);
+    g_stat.lastStatus = status;
+    g_stat.okCount++;
+    g_stat.lastErr.clear();
+    g_stat.lastQ = q;
+}
+static void statFail(const std::string &err, long status, const std::string &q)
+{
+    std::lock_guard<std::mutex> lk(g_statMtx);
+    g_stat.lastAt = (long long)time(nullptr);
+    g_stat.lastStatus = status;
+    g_stat.failCount++;
+    g_stat.lastErr = err;
+    g_stat.lastQ = q;
+}
+
+static std::string tbsOf(const std::string &range)
+{
+    if (range == "d")
+        return "qdr:d";
+    if (range == "w")
+        return "qdr:w";
+    if (range == "m")
+        return "qdr:m";
+    if (range == "y")
+        return "qdr:y";
+    return "";
+}
+
+// 唯一搜索源：Serper。page 从 1 起，range 取 d/w/m/y，site 非空时拼 site: 语法
+static SearchOut doSearch(const std::string &q, int page, int num, const std::string &range,
+                          const std::string &site, const std::string &gl, const std::string &hl)
+{
+    SearchOut o;
+    o.page = page < 1 ? 1 : page;
+    o.num = (num < 1 || num > 20) ? 10 : num;
+
+    std::string key = envOr("SERPER_KEY", "");
+    if (key.empty())
     {
-        CacheEnt ce;
+        o.err = "服务器没有配置 SERPER_KEY";
+        return o;
+    }
+
+    std::string qq = q;
+    std::string siteTrim = trim(site);
+    if (!siteTrim.empty())
+    {
+        size_t sp = siteTrim.find("://");
+        if (sp != std::string::npos)
+            siteTrim = siteTrim.substr(sp + 3);
+        size_t slash = siteTrim.find('/');
+        if (slash != std::string::npos)
+            siteTrim = siteTrim.substr(0, slash);
+        if (!siteTrim.empty())
+            qq += " site:" + siteTrim;
+    }
+
+    std::string ckey = toLowerStr(qq) + "|" + gl + "|" + hl + "|" + range + "|" +
+                       std::to_string(o.page) + "|" + std::to_string(o.num);
+    {
+        SearchOut ce;
         if (cacheGet(ckey, ce))
         {
-            out = ce.items;
-            if (cached)
-                *cached = true;
-            if (trace)
-                trace->push_back({ce.source, true, "缓存命中"});
-            return ce.source;
+            ce.cached = true;
+            ce.page = o.page;
+            ce.num = o.num;
+            ce.ok = true;
+            return ce;
         }
     }
 
-    std::string ddgBase = envOr("SEARCH_DDG", "https://html.duckduckgo.com/html/?q=");
-    std::string bingBase = envOr("SEARCH_BING", "https://www.bing.com/search?q=");
-    std::string googleBase = envOr("SEARCH_GOOGLE", "https://www.google.com/search?q=");
-    std::string serperKey = envOr("SERPER_KEY", "");
-    std::string braveKey = envOr("BRAVE_KEY", envOr("BRAVE_API_KEY", ""));
+    std::string payload = "{\"q\":\"" + jsonEscape(qq) + "\",\"num\":" + std::to_string(o.num);
+    if (o.page > 1)
+        payload += ",\"page\":" + std::to_string(o.page);
+    if (!hl.empty())
+        payload += ",\"hl\":\"" + jsonEscape(hl) + "\"";
+    if (!gl.empty())
+        payload += ",\"gl\":\"" + jsonEscape(gl) + "\"";
+    std::string tbs = tbsOf(range);
+    if (!tbs.empty())
+        payload += ",\"tbs\":\"" + tbs + "\"";
+    payload += "}";
 
-    // Bing：用 setmkt/cc 指定美区；英文界面再加 ensearch=1（国际版），避免拿到国内版结果
-    std::string bingUrl = bingBase + eq + "&count=20&setmkt=" + locale + "&setlang=" + langBase(hl) +
-                          "&cc=" + upperStr(gl) + (langBase(hl) == "en" ? "&ensearch=1" : "");
-    std::string ddgUrl = ddgBase + eq + "&kl=" + toLowerStr(gl) + "-" + langBase(hl);
-    std::string googleUrl = googleBase + eq + "&num=10&hl=" + langBase(hl) + "&gl=" + toLowerStr(gl);
+    std::string url = envOr("SERPER_URL", "https://google.serper.dev/search");
+    auto t0 = std::chrono::steady_clock::now();
+    FetchResult r = fetchPostJson(url, payload, key, 2 * 1024 * 1024, 18000);
+    long ms = (long)std::chrono::duration_cast<std::chrono::milliseconds>(
+                  std::chrono::steady_clock::now() - t0)
+                  .count();
+    o.ms = ms;
 
-    struct Src
+    if (!r.ok)
     {
-        std::string name, url;
-        SrcKind kind;
-    };
-    std::vector<Src> list;
-
-    // SEARCH_SOURCES 里的先后顺序就是尝试顺序，例如 serper,bing,ddg
-    std::stringstream ss(srcs);
-    std::string one;
-    while (std::getline(ss, one, ','))
-    {
-        one = toLowerStr(trim(one));
-        if (one == "ddg" || one == "duckduckgo")
-            list.push_back({"DuckDuckGo", ddgUrl, K_DDG});
-        else if (one == "bing")
-            list.push_back({"Bing", bingUrl, K_BING});
-        else if (one == "google")
-            list.push_back({"Google", googleUrl, K_GOOGLE});
-        else if (one == "serper" && !serperKey.empty())
-            list.push_back({"Google (Serper)", envOr("SERPER_URL", "https://google.serper.dev/search"), K_SERPER});
-        else if (one == "brave" && !braveKey.empty())
-            list.push_back({"Brave Search",
-                            std::string(envOr("BRAVE_URL", "https://api.search.brave.com/res/v1/web/search")) +
-                                "?q=" + eq + "&count=20&country=" + upperStr(gl) + "&search_lang=" + langBase(hl),
-                            K_BRAVE});
+        o.err = "请求 Serper 失败：" + r.error;
+        statFail(o.err, r.status, qq);
+        return o;
     }
-    if (list.empty())
-        list.push_back({"Bing", bingUrl, K_BING});
-
-    // 冷却中的源先跳过；如果全都在冷却，就没有可降级的对象，全部放行再试一遍
-    std::vector<Src> active;
-    for (auto &s : list)
+    if (r.status == 401 || r.status == 403)
     {
-        std::string why;
-        long left = 0;
-        if (srcCooling(s.name, why, left))
-        {
-            if (trace)
-                trace->push_back({s.name, false, "冷却中（还剩 " + std::to_string(left) + " 秒）：" + why});
-        }
-        else
-            active.push_back(s);
+        o.err = "Serper 返回 HTTP " + std::to_string(r.status) + "：key 无效或额度已用完";
+        statFail(o.err, r.status, qq);
+        return o;
     }
-    if (active.empty())
+    if (r.status == 429)
     {
-        active = list;
-        if (trace)
-            trace->clear();
+        o.err = "Serper 限流（HTTP 429），请稍后再试";
+        statFail(o.err, r.status, qq);
+        return o;
+    }
+    if (r.status != 200)
+    {
+        o.err = "Serper 返回 HTTP " + std::to_string(r.status);
+        statFail(o.err, r.status, qq);
+        return o;
     }
 
-    std::vector<std::string> errs;
-    std::string emptyFrom; // 某个源页面正常、只是这个词没结果
-    auto bad = [&](const Src &s, const std::string &msg, bool blocked) {
-        errs.push_back(s.name + "：" + msg);
-        if (trace)
-            trace->push_back({s.name, false, msg});
-        srcCoolDown(s.name, msg, blocked);
-    };
-    auto good = [&](const Src &s, std::vector<SearchItem> &got) {
-        cleanResults(got);
-        out = got;
-        srcRecovered(s.name);
-        if (trace)
-            trace->push_back({s.name, true, ""});
-        cachePut(ckey, s.name, out);
-        return s.name;
-    };
-
-    for (auto &s : active)
-    {
-        // Serper / Brave 这类 API 源：JSON，不用解析网页
-        if (s.kind == K_SERPER || s.kind == K_BRAVE)
-        {
-            FetchResult r;
-            if (s.kind == K_SERPER)
-            {
-                std::string payload = "{\"q\":\"" + jsonEscape(q) + "\",\"num\":10,\"hl\":\"" +
-                                      jsonEscape(langBase(hl)) + "\",\"gl\":\"" + jsonEscape(toLowerStr(gl)) + "\"}";
-                r = fetchPostJson(s.url, payload, serperKey, 1024 * 1024, 15000);
-            }
-            else
-                r = fetchPostJson(s.url, "", braveKey, 1024 * 1024, 15000, false, "X-Subscription-Token");
-            if (!r.ok)
-            {
-                bad(s, r.error, false);
-                continue;
-            }
-            if (r.status == 401 || r.status == 402 || r.status == 403 || r.status == 429)
-            {
-                bad(s, "HTTP " + std::to_string(r.status) + "（key 无效、额度用完或被限流）", true);
-                continue;
-            }
-            if (r.status != 200)
-            {
-                bad(s, "HTTP " + std::to_string(r.status), r.status < 500);
-                continue;
-            }
-            std::vector<SearchItem> got;
-            if (s.kind == K_SERPER)
-                parseSerper(r.body, got);
-            else
-                parseBrave(r.body, got);
-            cleanResults(got);
-            if (!got.empty())
-                return good(s, got);
-            // 200 且 JSON 正常，只是没结果：源本身没问题，不冷却，也不算“不可用”，让后面的源再试
-            if (trace)
-                trace->push_back({s.name, true, "没有结果"});
-            if (emptyFrom.empty())
-                emptyFrom = s.name;
-            continue;
-        }
-
-        std::string e2;
-        FetchResult r = fetchSafe(s.url, 3 * 1024 * 1024, 12000, 3, e2, "",
-                                  "text/html,application/xhtml+xml,*/*;q=0.8", acceptLang);
-        if (!r.ok)
-        {
-            bad(s, e2, false);
-            continue;
-        }
-        if (r.status == 403 || r.status == 429)
-        {
-            bad(s, "被限流/拒绝（HTTP " + std::to_string(r.status) + "），这个出口 IP 可能被风控", true);
-            continue;
-        }
-        if (r.status == 202 && s.kind == K_DDG)
-        {
-            bad(s, "返回人机验证（HTTP 202）", true);
-            continue;
-        }
-        if (r.status != 200)
-        {
-            bad(s, "HTTP " + std::to_string(r.status), r.status < 500);
-            continue;
-        }
-        // 被风控时常见几百字节甚至 1 字节的“空响应”，换个源再试
-        if (r.body.size() < 512)
-        {
-            bad(s, "响应过于精简（" + std::to_string(r.body.size()) + " 字节），可能被拦截", true);
-            continue;
-        }
-        // 国内版 Bing 的结果不是境外的，直接当失败，别当成功返回
-        if (s.kind == K_BING && hostOf(r.finalUrl) == "cn.bing.com")
-        {
-            bad(s, "被重定向到国内版 Bing（出口 IP 可能在境内，结果不是境外的）", true);
-            continue;
-        }
-        std::string body = toUtf8(r.body, charsetOf(r));
-
-        std::vector<SearchItem> got;
-        if (s.kind == K_DDG)
-            parseDdg(body, got);
-        else if (s.kind == K_BING)
-            parseBing(body, got);
-        else
-            parseGoogle(body, got);
-        cleanResults(got);
-        if (!got.empty())
-            return good(s, got);
-
-        std::string reason;
-        bool genuine = false;
-        diagnoseEmpty(s.kind, toLowerStr(body.substr(0, 200000)), r.finalUrl, reason, genuine);
-        if (genuine)
-        {
-            // 页面正常、只是这个词没结果：源没问题，不冷却，也不算“不可用”
-            if (trace)
-                trace->push_back({s.name, true, reason});
-            if (emptyFrom.empty())
-                emptyFrom = s.name;
-        }
-        else
-            bad(s, reason, true);
-    }
-
-    // 有源页面正常、只是这个词没结果：按“零条结果”正常返回，而不是报 502
-    if (!emptyFrom.empty())
-    {
-        out.clear();
-        return emptyFrom;
-    }
-    // 把每个源的失败原因都拼出来，便于判断是哪一步被拦
-    std::string all;
-    for (auto &x : errs)
-        all += (all.empty() ? "" : "；") + x;
-    err = all.empty() ? "搜索源均不可用" : all;
-    return "";
+    std::vector<SearchItem> got;
+    parseSerper(r.body, got);
+    cleanResults(got);
+    serperExtras(r.body, o);
+    o.items = got;
+    // num 是上限：返回满额就认为还有下一页
+    o.more = (int)got.size() >= o.num;
+    o.ok = true;
+    statOk(ms, r.status, qq);
+    cachePut(ckey, o);
+    return o;
 }
 
 // ---- 正文抽取 ----
@@ -3776,7 +3803,7 @@ void handleClient(int clientFd)
     }
 
     // ---- 网页搜索/阅读：接口 ----
-    if (path == "/api/search" || path == "/api/read")
+    if (path == "/api/search" || path == "/api/read" || path == "/api/health")
     {
         auto reply = [&](int code, const std::string &b) {
             std::string resp = makeResponse(code, b, "application/json; charset=utf-8");
@@ -3831,6 +3858,30 @@ void handleClient(int clientFd)
                 .count();
         };
 
+        if (path == "/api/health")
+        {
+            g_inflight--;
+            SerperStat st;
+            {
+                std::lock_guard<std::mutex> lk(g_statMtx);
+                st = g_stat;
+            }
+            std::string b = "{\"ok\":true,\"serper\":{\"configured\":" +
+                            std::string(std::string(envOr("SERPER_KEY", "")).empty() ? "false" : "true") +
+                            ",\"lastMs\":" + std::to_string(st.lastMs) +
+                            ",\"lastAt\":" + std::to_string(st.lastAt) +
+                            ",\"lastStatus\":" + std::to_string(st.lastStatus) +
+                            ",\"okCount\":" + std::to_string(st.okCount) +
+                            ",\"failCount\":" + std::to_string(st.failCount) +
+                            ",\"lastQ\":\"" + jsonEscape(st.lastQ) +
+                            "\",\"lastErr\":\"" + jsonEscape(st.lastErr) + "\"}," +
+                            "\"cache\":{\"entries\":" + std::to_string(cacheCount()) +
+                            ",\"ttl\":" + std::to_string(cacheTtl()) + "}," +
+                            "\"uptimeSec\":" + std::to_string((long)(time(nullptr) - g_bootAt)) + "}";
+            reply(200, b);
+            return;
+        }
+
         if (path == "/api/search")
         {
             std::string q = trim(queryParam(req.path, "q"));
@@ -3840,43 +3891,89 @@ void handleClient(int clientFd)
                 reply(400, "{\"ok\":false,\"error\":\"请输入 1-200 字的关键词\"}");
                 return;
             }
-            std::vector<SearchItem> items;
-            std::string err;
-            std::vector<SrcTry> trace;
-            bool fromCache = false;
-            std::string source = doSearch(q, items, err, &trace, &fromCache);
+            int page = std::atoi(trim(queryParam(req.path, "page")).c_str());
+            if (page <= 1)
+                page = 1;
+            if (page > 10)
+                page = 10; // 翻太深没意义，还费额度
+            int num = std::atoi(trim(queryParam(req.path, "n")).c_str());
+            if (num <= 0)
+                num = 10;
+            if (num > 20)
+                num = 20;
+            std::string range = trim(queryParam(req.path, "tbs"));
+            if (range != "d" && range != "w" && range != "m" && range != "y")
+                range.clear();
+            std::string site = trim(queryParam(req.path, "site"));
+            if (site.size() > 120)
+                site.clear();
+            std::string gl = trim(queryParam(req.path, "gl"));
+            std::string hl = trim(queryParam(req.path, "hl"));
+            if (gl.size() > 8)
+                gl.clear();
+            if (hl.size() > 8)
+                hl.clear();
+            if (gl.empty())
+                gl = searchGl();
+            if (hl.empty())
+                hl = searchHl();
+
+            SearchOut so = doSearch(q, page, num, range, site, gl, hl);
             g_inflight--;
 
-            // 每个源这次的尝试结果：前端用来提示“X 不可用，已降级到 Y”
-            std::string tried = "[";
-            for (size_t i = 0; i < trace.size(); i++)
+            if (!so.ok)
             {
-                if (i)
-                    tried += ",";
-                tried += "{\"name\":\"" + jsonEscape(trace[i].name) + "\",\"ok\":" +
-                         (trace[i].ok ? "true" : "false") + ",\"note\":\"" +
-                         jsonEscape(trace[i].note) + "\"}";
-            }
-            tried += "]";
-
-            if (source.empty())
-            {
-                reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(err) +
-                               "\",\"tried\":" + tried + "}");
+                reply(502, std::string("{\"ok\":false,\"error\":\"") + jsonEscape(so.err) + "\"}");
                 return;
             }
-            std::string b = "{\"ok\":true,\"source\":\"" + jsonEscape(source) +
-                            "\",\"q\":\"" + jsonEscape(q) + "\",\"ms\":" +
-                            std::to_string(elapsedMs()) + ",\"cached\":" +
-                            (fromCache ? "true" : "false") + ",\"tried\":" + tried + ",\"items\":[";
-            for (size_t i = 0; i < items.size(); i++)
+
+            std::string b = "{\"ok\":true,\"source\":\"" + jsonEscape(so.source) +
+                            "\",\"q\":\"" + jsonEscape(q) + "\",\"page\":" + std::to_string(so.page) +
+                            ",\"ms\":" + std::to_string(elapsedMs()) + ",\"cached\":" +
+                            (so.cached ? "true" : "false") + ",\"more\":" +
+                            (so.more ? "true" : "false");
+
+            if (!so.answerText.empty() || !so.answerTitle.empty())
+                b += ",\"answer\":{\"title\":\"" + jsonEscape(so.answerTitle) +
+                     "\",\"text\":\"" + jsonEscape(so.answerText) +
+                     "\",\"url\":\"" + jsonEscape(so.answerUrl) +
+                     "\",\"host\":\"" + jsonEscape(so.answerHost) + "\"}";
+            else
+                b += ",\"answer\":null";
+
+            if (!so.kgTitle.empty())
+                b += ",\"knowledge\":{\"title\":\"" + jsonEscape(so.kgTitle) +
+                     "\",\"type\":\"" + jsonEscape(so.kgType) +
+                     "\",\"text\":\"" + jsonEscape(so.kgText) +
+                     "\",\"url\":\"" + jsonEscape(so.kgUrl) +
+                     "\",\"host\":\"" + jsonEscape(so.kgHost) + "\"}";
+            else
+                b += ",\"knowledge\":null";
+
+            b += ",\"paa\":[";
+            for (size_t i = 0; i < so.paa.size(); i++)
             {
                 if (i)
                     b += ",";
-                b += "{\"title\":\"" + jsonEscape(items[i].title) + "\",\"url\":\"" +
-                     jsonEscape(items[i].url) + "\",\"snippet\":\"" +
-                     jsonEscape(items[i].snippet) + "\",\"host\":\"" +
-                     jsonEscape(items[i].host) + "\"}";
+                b += "{\"q\":\"" + jsonEscape(so.paa[i].q) + "\",\"s\":\"" +
+                     jsonEscape(so.paa[i].s) + "\",\"u\":\"" + jsonEscape(so.paa[i].u) + "\"}";
+            }
+            b += "],\"related\":[";
+            for (size_t i = 0; i < so.related.size(); i++)
+            {
+                if (i)
+                    b += ",";
+                b += "\"" + jsonEscape(so.related[i]) + "\"";
+            }
+            b += "],\"items\":[";
+            for (size_t i = 0; i < so.items.size(); i++)
+            {
+                if (i)
+                    b += ",";
+                b += "{\"title\":\"" + jsonEscape(so.items[i].title) + "\",\"url\":\"" +
+                     jsonEscape(so.items[i].url) + "\",\"snippet\":\"" +
+                     jsonEscape(so.items[i].snippet) + "\",\"host\":\"" +
+                     jsonEscape(so.items[i].host) + "\"}";
             }
             b += "]}";
             reply(200, b);
